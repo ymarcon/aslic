@@ -31,7 +31,7 @@ async function openDir(d, keep = null, notice = "") {
     const saved = Number(localStorage.getItem(`year:${d}`));
     $("year").value = [keep, saved].find((y) => y && a.years.includes(y)) ?? a.current;
     localStorage.setItem(`year:${d}`, $("year").value);
-    for (const b of ["year", "import", "calls", "statements", "xlsx", "assoc", "undo"]) $(b).hidden = false;
+    for (const b of ["year", "calls", "statements", "xlsx", "assoc", "undo"]) $(b).hidden = false;
     await refreshUndo();
     await show(notice);
   } catch (e) {
@@ -332,7 +332,8 @@ $("xlsx").onclick = async () => {
     show(`<div class="alert">${esc(e)}</div>`);
   }
 };
-$("import").onclick = async () => {
+document.addEventListener("click", (ev) => { if (ev.target.closest?.("#import")) importCsv(); });
+async function importCsv() {
   const file = await open({ title: "Opérations au format Compta (CSV)", filters: [{ name: "CSV", extensions: ["csv"] }] });
   if (!file) return;
   try {
@@ -343,7 +344,7 @@ $("import").onclick = async () => {
   } catch (e) {
     await show(`<div class="alert">${esc(e)}</div>`);
   }
-};
+}
 
 async function letters(kind, what) {
   try {

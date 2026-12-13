@@ -151,6 +151,7 @@ function entriesPanel(s) {
       ${s.todo ? `<span class="warn">${s.todo} opération(s) à affecter : à régler avant la clôture.</span>` : `<span class="hint">Opérations importées ou saisies à la main.</span>`}
       <span class="spacer"></span>
       ${s.entries.filter((e) => e.todo && e.suggest).length > 1 ? `<button data-ed="accept-all">Accepter les ${s.entries.filter((e) => e.todo && e.suggest).length} suggestions</button>` : ""}
+      <button id="import" title="Importer des opérations bancaires au format Compta (CSV)">Importer (CSV)…</button>
       <button data-ed="entry-new">+ Ajouter une opération</button></div>` : ""}
     ${entriesFilters(s)}
     <div class="cards" id="entries-foot">${entriesTotals(s)}</div>
