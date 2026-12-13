@@ -112,7 +112,11 @@ th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
 .chart .zero { stroke: #9aa5b1; }
 .chart .tick { font-size: 11px; fill: var(--muted); }
 .chart .tick.cur { fill: var(--ink); font-weight: 600; }
-.chart path:hover { opacity: .8; }
+.chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
+.chart .dot { stroke: #fff; stroke-width: 2; pointer-events: none; }
+.chart .hit { fill: transparent; }
+.chart .cross { stroke: #c5ccd4; visibility: hidden; }
+.chart .col:hover .cross { visibility: visible; }
 .legend { display: flex; gap: 1rem; margin: 0 0 .4rem; color: var(--muted); font-size: .85rem; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
 .multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: .75rem; }

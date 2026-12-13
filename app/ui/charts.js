@@ -1,4 +1,4 @@
-// « Évolution » tab: key figures of every year, as SVG bar charts (no library).
+// « Évolution » tab: key figures of every year, as SVG line charts (no library).
 // Colors: the first three slots of a palette checked for colour-blind readers; values stay in text colors.
 const SERIES = ["#257de0", "#f47230", "#00b894"];
 const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
@@ -14,35 +14,26 @@ function ticks(lo, hi) {
   return out;
 }
 
-// bar from the baseline to y, its far end rounded (4px)
-function bar(x, base, y, w) {
-  const r = Math.min(4, w / 2, Math.abs(base - y));
-  if (y < base) return `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${base}Z`;
-  return `M${x},${base}V${y - r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y - r}V${base}Z`;
-}
-
-/** Grouped bars: one group per year, one bar per series. domain: shared [lo, hi] (small multiples). */
-function barChart(years, series, { width = 640, height = 240, domain = null, current = null } = {}) {
-  const W = width, H = height, L = 52, R = 8, T = 10, B = 24;
+/** Lines: one point per year, one line per series. domain: shared [lo, hi] (small multiples). */
+function lineChart(years, series, { width = 640, height = 240, domain = null, current = null } = {}) {
+  const W = width, H = height, L = 52, R = 16, T = 12, B = 24;
   const all = series.flatMap((s) => s.values);
   const [lo, hi] = domain ?? [Math.min(0, ...all), Math.max(0, ...all)];
   const tk = ticks(lo, hi);
   const y = (v) => T + (H - T - B) * (1 - (v - tk[0]) / (tk.at(-1) - tk[0]));
   const gw = (W - L - R) / years.length;
-  const bw = Math.min(30, (gw * 0.7 - 2 * (series.length - 1)) / series.length);
+  const x = (i) => L + gw * (i + 0.5);
   const grid = tk.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 0 ? "zero" : "grid"}"/>
     <text x="${L - 6}" y="${y(v) + 4}" class="tick" text-anchor="end">${compact.format(v)} €</text>`).join("");
-  const bars = years.map((yr, i) => {
-    const x0 = L + gw * i + (gw - (bw * series.length + 2 * (series.length - 1))) / 2;
-    const marks = series.map((s, j) => {
-      const v = s.values[i];
-      return `<path d="${bar(x0 + j * (bw + 2), y(0), y(v), bw)}" fill="${s.color}"><title>${esc(s.name)} ${yr.year} : ${money(v)}</title></path>`;
-    }).join("");
-    const label = `${yr.year}${yr.closed ? "" : "*"}`;
-    return `${marks}<text x="${L + gw * (i + 0.5)}" y="${H - 6}" text-anchor="middle" class="tick${yr.year === current ? " cur" : ""}">${label}</text>`;
-  }).join("");
+  const lines = series.map((s) => `<polyline points="${s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")}" stroke="${s.color}" class="line"/>
+    ${s.values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${s.color}" class="dot"/>`).join("")}`).join("");
+  // hover: a column per year, with a vertical guide and every value of that year
+  const cols = years.map((yr, i) => `<g class="col"><line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H - B}" class="cross"/>
+      <rect x="${L + gw * i}" y="${T}" width="${gw}" height="${H - T - B}" class="hit"/>
+      <title>${yr.year}${series.map((s) => `\n${esc(s.name)} : ${money(s.values[i])}`).join("")}</title></g>
+    <text x="${x(i)}" y="${H - 6}" text-anchor="middle" class="tick${yr.year === current ? " cur" : ""}">${yr.year}${yr.closed ? "" : "*"}</text>`).join("");
   const legend = series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
-  return `${legend}<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="chart" role="img">${grid}${bars}</svg>`;
+  return `${legend}<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="chart" role="img">${grid}${cols}${lines}</svg>`;
 }
 
 /** Same figures as a table: years in columns. */
@@ -82,15 +73,15 @@ async function evolutionPanel(current) {
   const open = ys.some((y) => !y.closed) ? `<p class="hint">* exercice en cours : chiffres provisoires.</p>` : "";
   el.innerHTML = `
     <h2>Budget et dépenses réalisées</h2>
-    ${barChart(ys, spend, { width: cw, current })}
+    ${lineChart(ys, spend, { width: cw, current })}
     ${figuresTable(ys, spend.map((s) => [s.name, s.values]))}
     <h2>Trésorerie au 31 décembre</h2>
     <p class="hint">Banque = soldes des propriétaires (avances − retards) + dettes fournisseurs + écart de contrôle.</p>
-    ${barChart(ys, cash, { width: cw, current })}
+    ${lineChart(ys, cash, { width: cw, current })}
     ${figuresTable(ys, cash.map((s) => [s.name, s.values]))}
     <h2>Dépenses réalisées par rubrique</h2>
     <p class="hint">Même échelle pour toutes les rubriques. Un montant négatif : dépense estimée les années précédentes, finalement moins chère.</p>
-    <div class="multiples">${groups.map((g) => `<div><h3>${esc(g.name)}</h3>${barChart(ys, [g], { width: mw, height: 160, domain, current })}</div>`).join("")}</div>
+    <div class="multiples">${groups.map((g) => `<div><h3>${esc(g.name)}</h3>${lineChart(ys, [g], { width: mw, height: 160, domain, current })}</div>`).join("")}</div>
     ${figuresTable(ys, groups.map((g) => [g.name, g.values]))}
     ${open}`;
 }
