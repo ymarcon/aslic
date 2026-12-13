@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Compta ASL</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1 id="name">Compta ASL</h1>
+    <select id="year" aria-label="Exercice" hidden></select>
+    <span class="spacer"></span>
+    <button id="import" hidden>Importer des opérations (CSV)…</button>
+    <button id="open">Ouvrir un dossier…</button>
+  </header>
+  <main id="main">
+    <p class="empty">Ouvrez le dossier de l'association (celui qui contient <code>association.toml</code>).</p>
+  </main>
+  <script src="main.js"></script>
+</body>
+</html>

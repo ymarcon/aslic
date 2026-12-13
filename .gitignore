@@ -1,0 +1,4 @@
+/target
+# real association data: personal information, never commit
+/data
+/app/gen

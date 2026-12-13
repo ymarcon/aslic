@@ -1,0 +1,181 @@
+//! Data stored on disk: `association.toml` (rules, rarely changes) and one `<year>.json` per fiscal year.
+
+use anyhow::{Context, Result, bail};
+use chrono::NaiveDate;
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub type MemberId = String;
+pub type CategoryId = String;
+pub type Money = Decimal;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Association {
+    pub name: String,
+    pub address: String,
+    /// Used in letters: "<city>, le 13/12/2026".
+    pub city: String,
+    pub segments: Vec<Segment>,
+    pub share_tables: Vec<ShareTable>,
+    pub members: Vec<Member>,
+    pub categories: Vec<Category>,
+}
+
+/// A stretch of road the shares are computed from.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Segment {
+    pub id: String,
+    pub label: String,
+    pub length_m: Decimal,
+}
+
+/// Share table (répartition) applying from `from_year` until the next table.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareTable {
+    pub from_year: i32,
+    pub lots: Vec<Lot>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Lot {
+    pub member: MemberId,
+    #[serde(default)]
+    pub parcels: Vec<String>,
+    pub dwellings: u32,
+    /// Segments this lot uses.
+    pub segments: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Member {
+    pub id: MemberId,
+    pub name: String,
+    pub address: String,
+    /// Letter variant for calls (e.g. "copro"); default text when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letter: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Category {
+    pub id: CategoryId,
+    pub label: String,
+    /// Line of the result / budget the category rolls up into.
+    pub group: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Year {
+    pub year: i32,
+    #[serde(default)]
+    pub closed: bool,
+    pub opening: Opening,
+    /// Budget voted by the general assembly, per category.
+    #[serde(default)]
+    pub budget: BTreeMap<CategoryId, Money>,
+    /// Bank movements, in any order.
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+    /// Expenses of this fiscal year not paid at closing (invoice not received, snow estimate…).
+    #[serde(default)]
+    pub payables: Vec<Payable>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Opening {
+    pub bank: Money,
+    /// Member balance: positive = credit (member paid ahead), negative = owes.
+    pub members: BTreeMap<MemberId, Money>,
+    /// Payables of previous years still open.
+    #[serde(default)]
+    pub payables: Vec<Payable>,
+}
+
+/// One bank movement. Exactly one of `member`, `category`, `settles` is set.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Entry {
+    pub date: NaiveDate,
+    pub label: String,
+    /// Positive = money in, negative = money out.
+    pub amount: Money,
+    /// Contribution paid by a member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member: Option<MemberId>,
+    /// Expense of this fiscal year.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<CategoryId>,
+    /// Payment of a payable from a previous year (id of the payable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settles: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Payable {
+    pub id: String,
+    pub label: String,
+    pub category: CategoryId,
+    pub exercice: i32,
+    pub amount: Money,
+}
+
+pub enum EntryKind<'a> {
+    Payment(&'a str),
+    Expense(&'a str),
+    Settlement(&'a str),
+}
+
+impl Entry {
+    pub fn kind(&self) -> Result<EntryKind<'_>> {
+        match (&self.member, &self.category, &self.settles) {
+            (Some(m), None, None) => Ok(EntryKind::Payment(m)),
+            (None, Some(c), None) => Ok(EntryKind::Expense(c)),
+            (None, None, Some(p)) => Ok(EntryKind::Settlement(p)),
+            _ => bail!(
+                "{} « {} » : indiquer soit un propriétaire, soit une catégorie, soit une dette réglée",
+                self.date.format("%d/%m/%Y"),
+                self.label
+            ),
+        }
+    }
+}
+
+impl Association {
+    pub fn load(path: &Path) -> Result<Self> {
+        let s = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
+        toml::from_str(&s).with_context(|| path.display().to_string())
+    }
+
+    pub fn member(&self, id: &str) -> Option<&Member> {
+        self.members.iter().find(|m| m.id == id)
+    }
+
+    pub fn category(&self, id: &str) -> Option<&Category> {
+        self.categories.iter().find(|c| c.id == id)
+    }
+
+    /// Share table in force for `year`.
+    pub fn share_table(&self, year: i32) -> Result<&ShareTable> {
+        self.share_tables
+            .iter()
+            .filter(|t| t.from_year <= year)
+            .max_by_key(|t| t.from_year)
+            .with_context(|| format!("aucune répartition applicable à l'exercice {year}"))
+    }
+}
+
+impl Year {
+    pub fn load(path: &Path) -> Result<Self> {
+        let s = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
+        serde_json::from_str(&s).with_context(|| path.display().to_string())
+    }
+
+    /// Atomic write: a crash never leaves a half-written file.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(self)? + "\n")?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+}
