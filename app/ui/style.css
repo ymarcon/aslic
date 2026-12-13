@@ -65,3 +65,6 @@ table.form input:not([type=date]):not([type=checkbox]), table.form select { widt
 table.form input.amount { width: 6.5rem; text-align: right; }
 table.form td:has(> [data-f=sign]) { white-space: nowrap; }
 table.form [data-f=sign] { width: auto; }
+.alert.warn-box { background: #fff4e5; border-color: #f3c98b; color: #6b4300; }
+.alert.warn-box summary { cursor: pointer; }
+.alert.warn-box ul { margin: .5rem 0 0; }

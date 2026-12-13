@@ -47,6 +47,9 @@ async function show(notice = "") {
       Contrôle : banque − soldes des propriétaires − dettes = ${money(s.gap)}
       ${gapMoved ? ` au lieu de ${money(s.gap_opening)} au 1er janvier : une opération manque ou est mal saisie.` : " (inchangé depuis le 1er janvier)."}
     </div>
+    ${s.carry?.length ? `<details class="alert warn-box"><summary>Le 1er janvier ${s.year} ne reprend pas exactement la clôture ${s.year - 1}
+      (${s.carry.length} différence${s.carry.length > 1 ? "s" : ""}, reprises telles quelles des anciens tableaux)</summary>
+      <ul>${s.carry.map((d) => `<li>${esc(d)}</li>`).join("")}</ul></details>` : ""}
     ${yearBar(s)}
 
     ${tabBar(s)}

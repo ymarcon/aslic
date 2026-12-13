@@ -307,6 +307,36 @@ impl Folder {
         Ok(())
     }
 
+    /// Where the opening of `year` is not the closing of the previous year (normally impossible:
+    /// years imported from earlier records may disagree). Empty when they agree or there is no previous year.
+    pub fn carry_differences(&self, year: i32) -> Result<Vec<String>> {
+        let (Some(prev), Some(y)) = (self.try_year(year - 1)?, self.try_year(year)?) else { return Ok(vec![]) };
+        let expected = compta::opening_of(&compta::close(&self.assoc(year - 1)?, &prev)?);
+        let (got, eur) = (&y.opening, crate::letters::eur);
+        let mut out = vec![];
+        if got.bank != expected.bank {
+            out.push(format!("banque : {} au lieu de {} (écart {})", eur(got.bank), eur(expected.bank), eur(got.bank - expected.bank)));
+        }
+        let ids: BTreeSet<&MemberId> = got.members.keys().chain(expected.members.keys()).collect();
+        for m in ids {
+            let (g, e) = (got.members.get(m).copied().unwrap_or_default(), expected.members.get(m).copied().unwrap_or_default());
+            if g != e {
+                out.push(format!("solde de « {m} » : {} au lieu de {}", eur(g), eur(e)));
+            }
+        }
+        for p in &got.payables {
+            match expected.payables.iter().find(|q| q.id == p.id) {
+                None => out.push(format!("dette « {} » ({}) absente de la clôture {}", p.label, eur(p.amount), year - 1)),
+                Some(q) if q != p => out.push(format!("dette « {} » : {} au lieu de {}", p.label, eur(p.amount), eur(q.amount))),
+                _ => {}
+            }
+        }
+        for q in expected.payables.iter().filter(|q| !got.payables.iter().any(|p| p.id == q.id)) {
+            out.push(format!("dette « {} » ({}) de la clôture {} non reprise", q.label, eur(q.amount), year - 1));
+        }
+        Ok(out)
+    }
+
     /// Apply a change to an open year; refused (nothing written) if the result is inconsistent.
     pub fn update(&self, year: i32, change: impl FnOnce(&mut Year) -> Result<()>) -> Result<()> {
         let mut y = self.year(year)?;

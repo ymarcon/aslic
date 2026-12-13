@@ -148,6 +148,7 @@ fn summary(dir: String, year: i32) -> R {
         "entries": entries,
         "transfers": transfers,
         "todo": y.entries.iter().filter(|e| e.is_unassigned()).count(),
+        "carry": f.carry_differences(year).map_err(err)?,
         "options": options,
     }))
 }

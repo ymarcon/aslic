@@ -507,3 +507,41 @@ fn edit_entries_payables_and_transfers() {
     assert_eq!(f.years(), vec![2025, 2026]);
     assert!(f.put_entry(2025, None, Some(Entry { category: Some("route".into()), ..base })).is_err());
 }
+
+#[test]
+fn history_matches_the_sheets() {
+    use crate::folder::Folder;
+    let Some(d) = data() else { return };
+    let f = Folder::open(&d).unwrap();
+    if !f.years().contains(&2022) {
+        return;
+    }
+    for year in [2022, 2023, 2024] {
+        let (a, y) = (f.assoc(year).unwrap(), f.year(year).unwrap());
+        assert!(y.closed);
+        assert_eq!(validate(&a, &y), Vec::<String>::new(), "{year}");
+        let exp: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(d.join(format!("expected-{year}.json"))).unwrap()).unwrap();
+        let c = close(&a, &y).unwrap();
+        assert_eq!(c.total, money(&exp["realized"]), "{year} réalisé");
+        assert_eq!(c.bank, money(&exp["bank"]), "{year} banque");
+        for (m, v) in exp["balances"].as_object().unwrap() {
+            let got = c.balances.get(m).copied().unwrap_or_default();
+            assert!((got - money(v)).abs() <= dec!(0.01), "{year} {m}: {got} vs {v}");
+        }
+        assert_eq!(c.gap(), opening_gap(&y), "{year}: control constant over the year");
+    }
+    // the sheets follow from one another except where they did not (known breaks), and 2025 follows 2024
+    let diffs = |y| f.carry_differences(y).unwrap().join("\n");
+    let eur = crate::letters::eur;
+    let bank = format!("banque : {} au lieu de {}", eur(dec!(5727.24)), eur(dec!(4367.27)));
+    assert!(diffs(2023).starts_with(&bank), "{}", diffs(2023));
+    assert!(diffs(2024).contains("absente de la clôture 2023") && !diffs(2024).contains("banque"), "{}", diffs(2024)); // a 2023 debt never counted in 2023
+    // otherwise only the sheets' rounding (each owner's charge rounded on its own): a cent at most
+    for y in [2023, 2024, 2025] {
+        for d in f.carry_differences(y).unwrap().iter().filter(|d| d.starts_with("solde")) {
+            let (g, e) = d.split_once(" au lieu de ").unwrap();
+            let n = |s: &str| Decimal::from_str(&s.rsplit(" : ").next().unwrap().chars().filter(|c| c.is_ascii_digit() || *c == ',' || *c == '-').collect::<String>().replace(',', ".")).unwrap();
+            assert!((n(g) - n(e)).abs() <= dec!(0.01), "{y}: {d}");
+        }
+    }
+}
