@@ -72,10 +72,16 @@ pub fn validate(assoc: &Association, y: &Year) -> Vec<String> {
         if e.date.year() != y.year {
             errs.push(format!("« {} » : date {} hors de l'exercice {}", e.label, e.date.format("%d/%m/%Y"), y.year));
         }
-        if let Some(p) = &e.settles
-            && !settled.insert(p)
-        {
-            errs.push(format!("dette « {p} » réglée deux fois"));
+        for p in &e.settles {
+            if !settled.insert(p) {
+                errs.push(format!("dette « {p} » réglée deux fois"));
+            }
+        }
+        // one payment for several debts: one budget line, so the difference has a single home
+        let cats: std::collections::BTreeSet<&str> =
+            y.opening.payables.iter().filter(|p| e.settles.contains(&p.id)).map(|p| p.category.as_str()).collect();
+        if cats.len() > 1 {
+            errs.push(format!("« {} » : les dettes réglées ensemble doivent être du même poste", e.label));
         }
         match e.kind() {
             Err(err) => errs.push(err.to_string()),
@@ -85,8 +91,10 @@ pub fn validate(assoc: &Association, y: &Year) -> Vec<String> {
             Ok(EntryKind::Expense(c)) if assoc.category(c).is_none() => {
                 errs.push(format!("catégorie inconnue « {c} » ({})", e.label))
             }
-            Ok(EntryKind::Settlement(p)) if !open.contains(&p) => {
-                errs.push(format!("dette « {p} » introuvable ({})", e.label))
+            Ok(EntryKind::Settlement(ps)) => {
+                for p in ps.iter().filter(|p| !open.contains(&p.as_str())) {
+                    errs.push(format!("dette « {p} » introuvable ({})", e.label))
+                }
             }
             _ => {}
         }
@@ -130,19 +138,20 @@ pub fn validate(assoc: &Association, y: &Year) -> Vec<String> {
 }
 
 /// Expenses of the fiscal year per category ("réalisé"):
-/// paid expenses + payables of this year + corrections when an older payable is paid
-/// for a different amount than estimated (the difference lands in the year it is paid).
+/// paid expenses + payables of this year + corrections when older payables are paid
+/// for a different amount than estimated (the difference lands in the year it is paid; one payment
+/// may settle several payables of the same budget line: the difference is with their total).
 pub fn realized(y: &Year) -> BTreeMap<CategoryId, Money> {
     let mut out = BTreeMap::new();
     for e in &y.entries {
-        match (&e.category, &e.settles) {
-            (Some(c), _) => *out.entry(c.clone()).or_insert(Decimal::ZERO) -= e.amount,
-            (_, Some(id)) => {
-                if let Some(p) = y.opening.payables.iter().find(|p| &p.id == id) {
-                    *out.entry(p.category.clone()).or_insert(Decimal::ZERO) += -e.amount - p.amount;
-                }
-            }
-            _ => {}
+        if let Some(c) = &e.category {
+            *out.entry(c.clone()).or_insert(Decimal::ZERO) -= e.amount;
+            continue;
+        }
+        let debts: Vec<&Payable> = y.opening.payables.iter().filter(|p| e.settles.contains(&p.id)).collect();
+        if let Some(first) = debts.first() {
+            let estimated: Money = debts.iter().map(|p| p.amount).sum();
+            *out.entry(first.category.clone()).or_insert(Decimal::ZERO) += -e.amount - estimated;
         }
     }
     for p in &y.payables {
@@ -201,7 +210,7 @@ pub fn close(assoc: &Association, y: &Year) -> Result<Closing> {
     for (m, v) in charges.iter() {
         *balances.entry(m.clone()).or_insert(Decimal::ZERO) -= v;
     }
-    let settled: Vec<&str> = y.entries.iter().filter_map(|e| e.settles.as_deref()).collect();
+    let settled: Vec<&str> = y.entries.iter().flat_map(|e| &e.settles).map(String::as_str).collect();
     let open_payables = y
         .opening
         .payables

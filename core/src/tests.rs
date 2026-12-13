@@ -274,7 +274,7 @@ fn year_cycle_close_reopen_and_next_budget() {
     assert_eq!(f.years(), vec![2025, 2026]);
     assert_eq!(f.year(2026).unwrap().opening.bank, dec!(500));
     let mut y = f.year(2025).unwrap();
-    y.entries.push(Entry { date: d("2025-06-01"), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: None, note: None });
+    y.entries.push(Entry { date: d("2025-06-01"), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: vec![], note: None });
     f.save(&y).unwrap();
     let o = f.year(2026).unwrap().opening;
     assert_eq!((o.bank, o.members["K"], o.members["S"]), (dec!(300), dec!(400), dec!(-100)), "2026 opening refreshed");
@@ -367,7 +367,7 @@ fn rules_are_kept_per_year() {
     // the year's key changes the following openings: 2027 created, then 2026 key edited
     f.create_next(2026).unwrap();
     let mut y = f.year(2026).unwrap();
-    y.entries.push(Entry { date: on, label: "Goudron".into(), amount: dec!(-100), member: None, category: Some("route".into()), settles: None, note: None });
+    y.entries.push(Entry { date: on, label: "Goudron".into(), amount: dec!(-100), member: None, category: Some("route".into()), settles: vec![], note: None });
     f.save(&y).unwrap();
     assert_eq!(f.year(2027).unwrap().opening.members["B"], dec!(-50));
     let mut c = f.assoc(2026).unwrap();
@@ -381,7 +381,7 @@ fn rules_are_kept_per_year() {
     a27.shares = f.assoc(2026).unwrap().shares;
     std::fs::write(dir.join("2027/association.toml"), toml::to_string(&a27).unwrap()).unwrap();
     let mut y = f.year(2026).unwrap();
-    y.entries.push(Entry { date: on, label: "VIR S".into(), amount: dec!(10), member: Some("S".into()), category: None, settles: None, note: None });
+    y.entries.push(Entry { date: on, label: "VIR S".into(), amount: dec!(10), member: Some("S".into()), category: None, settles: vec![], note: None });
     f.save(&y).unwrap();
     assert!(f.assoc(2027).unwrap().member("S").is_some());
 
@@ -468,7 +468,7 @@ fn edit_entries_payables_and_transfers() {
     assert!(f.put_entry(2025, Some(line(&y, 0)), Some(e.clone())).unwrap_err().to_string().contains("rechargez"));
 
     // checks: two assignments, unknown member, zero amount, date outside the year, debt paid twice
-    let base = Entry { date: d("2025-05-01"), label: "x".into(), amount: dec!(-100), member: None, category: None, settles: None, note: None };
+    let base = Entry { date: d("2025-05-01"), label: "x".into(), amount: dec!(-100), member: None, category: None, settles: vec![], note: None };
     for (bad, why) in [
         (Entry { member: Some("K".into()), category: Some("route".into()), ..base.clone() }, "un seul choix"),
         (Entry { member: Some("Z".into()), ..base.clone() }, "inconnu"),
@@ -477,7 +477,7 @@ fn edit_entries_payables_and_transfers() {
     ] {
         assert!(f.put_entry(2025, None, Some(bad)).unwrap_err().to_string().contains(why), "{why}");
     }
-    let pay = Entry { settles: Some("2024-goudron".into()), ..base.clone() };
+    let pay = Entry { settles: vec!["2024-goudron".into()], ..base.clone() };
     f.put_entry(2025, None, Some(pay.clone())).unwrap();
     assert!(f.put_entry(2025, None, Some(pay)).unwrap_err().to_string().contains("deux fois"));
 
@@ -555,7 +555,7 @@ fn history_matches_the_sheets() {
 fn suggestions_for_lines_to_assign() {
     use crate::suggest::suggest;
     let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
-    let line = |date: &str, label: &str, amount: Decimal| Entry { date: d(date), label: label.into(), amount, member: None, category: None, settles: None, note: None };
+    let line = |date: &str, label: &str, amount: Decimal| Entry { date: d(date), label: label.into(), amount, member: None, category: None, settles: vec![], note: None };
     let a = small(2025);
     let past: Year = serde_json::from_value(serde_json::json!({
         "year": 2024, "opening": { "bank": "0", "members": {} },
@@ -576,10 +576,10 @@ fn suggestions_for_lines_to_assign() {
 
     // 1. exactly an open debt → settles it
     let g = s(&line("2025-02-01", "CHEQUE 123", dec!(-1200))).unwrap();
-    assert_eq!(g.entry.settles.as_deref(), Some("2024-goudron"));
+    assert_eq!(g.entry.settles, vec!["2024-goudron"]);
     //    or close to it: the invoice came in a little above the estimate
     let g = s(&line("2025-02-01", "CHEQUE 124", dec!(-1230))).unwrap();
-    assert_eq!(g.entry.settles.as_deref(), Some("2024-goudron"));
+    assert_eq!(g.entry.settles, vec!["2024-goudron"]);
     assert!(g.why.contains("proche"), "{}", g.why);
     // 2. exactly what an owner still has to pay (S: 500 share + 30 owed)
     let g = s(&line("2025-05-01", "REM CHQ", dec!(530))).unwrap();
@@ -616,7 +616,7 @@ fn suggestions_on_the_real_years() {
         let (mut right, mut none) = (0, 0);
         for i in 0..y.entries.len() {
             let e = y.entries[i].clone();
-            y.entries[i] = Entry { member: None, category: None, settles: None, ..e.clone() };
+            y.entries[i] = Entry { member: None, category: None, settles: vec![], ..e.clone() };
             match crate::suggest::suggest(&a, &y, &history, &y.entries[i]) {
                 Some(g) => {
                     assert_eq!((&g.entry.member, &g.entry.category, &g.entry.settles), (&e.member, &e.category, &e.settles), "{year} {}: {}", e.label, g.why);
@@ -629,4 +629,41 @@ fn suggestions_on_the_real_years() {
         // never wrong (checked above); silent only when nothing tells (cheques without a name…)
         assert!(right * 100 >= (right + none) * 85, "{year}: {right} suggested, {none} not");
     }
+}
+
+#[test]
+fn one_payment_settles_several_debts() {
+    // three winters of snow removal carried as estimates (3 × 3500), paid at once for less
+    let a = small(2025);
+    let mut y: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "ag_date": "2025-04-26",
+        "opening": { "bank": "10500", "members": {}, "payables": [
+            { "id": "2022-neige", "label": "Neige 2022-2023", "category": "route", "exercice": 2022, "amount": "3500" },
+            { "id": "2023-neige", "label": "Neige 2023-2024", "category": "route", "exercice": 2023, "amount": "3500" },
+            { "id": "2024-neige", "label": "Neige 2024-2025", "category": "route", "exercice": 2024, "amount": "3500" },
+        ] },
+        "budget": { "route": "1000" },
+        "entries": [{ "date": "2025-12-10", "label": "CHEQUE", "amount": "-3538.27",
+                      "settles": ["2022-neige", "2023-neige", "2024-neige"] }],
+    }))
+    .unwrap();
+    let before = crate::compta::opening_gap(&y);
+    let c = crate::compta::close(&a, &y).unwrap();
+    // no debt left; the estimates were too high: the difference comes back to the owners this year
+    assert!(c.open_payables.is_empty());
+    assert_eq!(c.realized["route"], dec!(-6961.73));
+    assert_eq!(c.bank, dec!(6961.73));
+    assert_eq!(c.gap(), before);
+
+    // file form: a list for several, a plain id for one (as before)
+    let json = serde_json::to_value(&y.entries[0]).unwrap();
+    assert_eq!(json["settles"], serde_json::json!(["2022-neige", "2023-neige", "2024-neige"]));
+    let one = Entry { settles: vec!["2022-neige".into()], ..y.entries[0].clone() };
+    assert_eq!(serde_json::to_value(&one).unwrap()["settles"], "2022-neige");
+    assert_eq!(serde_json::from_value::<Entry>(serde_json::to_value(&one).unwrap()).unwrap(), one);
+
+    // debts of different budget lines cannot be paid together (where would the difference go?)
+    y.opening.payables[2].category = "egouts".into();
+    let errs = crate::compta::validate(&a, &y);
+    assert!(errs.iter().any(|e| e.contains("même poste")), "{errs:?}");
 }

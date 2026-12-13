@@ -229,9 +229,11 @@ pub struct Entry {
     /// Expense of this fiscal year.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category: Option<CategoryId>,
-    /// Payment of a payable from a previous year (id of the payable).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settles: Option<String>,
+    /// Payment of payables from previous years (their ids): usually one; several when one payment
+    /// covers them together (e.g. three winters of snow removal paid at once). Written as a single
+    /// id when there is one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", with = "one_or_many")]
+    pub settles: Vec<String>,
     /// Why an imported line could not be assigned (shown until it is).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -249,21 +251,21 @@ pub struct Payable {
 pub enum EntryKind<'a> {
     Payment(&'a str),
     Expense(&'a str),
-    Settlement(&'a str),
+    Settlement(&'a [String]),
     Unassigned,
 }
 
 impl Entry {
     pub fn is_unassigned(&self) -> bool {
-        self.member.is_none() && self.category.is_none() && self.settles.is_none()
+        self.member.is_none() && self.category.is_none() && self.settles.is_empty()
     }
 
     pub fn kind(&self) -> Result<EntryKind<'_>> {
-        match (&self.member, &self.category, &self.settles) {
-            (Some(m), None, None) => Ok(EntryKind::Payment(m)),
-            (None, Some(c), None) => Ok(EntryKind::Expense(c)),
-            (None, None, Some(p)) => Ok(EntryKind::Settlement(p)),
-            (None, None, None) => Ok(EntryKind::Unassigned),
+        match (&self.member, &self.category, self.settles.as_slice()) {
+            (Some(m), None, []) => Ok(EntryKind::Payment(m)),
+            (None, Some(c), []) => Ok(EntryKind::Expense(c)),
+            (None, None, []) => Ok(EntryKind::Unassigned),
+            (None, None, p) => Ok(EntryKind::Settlement(p)),
             _ => bail!(
                 "{} « {} » : un seul choix parmi propriétaire, poste de dépense ou dette réglée",
                 self.date.format("%d/%m/%Y"),
@@ -379,5 +381,30 @@ impl Year {
         std::fs::write(&tmp, serde_json::to_string_pretty(self)? + "\n")?;
         std::fs::rename(&tmp, path)?;
         Ok(())
+    }
+}
+
+/// A list written as a single value when it has one element (files keep their earlier form).
+mod one_or_many {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &[String], s: S) -> Result<S::Ok, S::Error> {
+        match v {
+            [one] => one.serialize(s),
+            many => many.serialize(s),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum OneOrMany {
+            One(String),
+            Many(Vec<String>),
+        }
+        Ok(match OneOrMany::deserialize(d)? {
+            OneOrMany::One(s) => vec![s],
+            OneOrMany::Many(v) => v,
+        })
     }
 }

@@ -88,11 +88,12 @@ fn summary(dir: String, year: i32) -> R {
         .into_iter()
         .map(|i| {
             let e = &y.entries[i];
-            let what = match (&e.member, &e.category, &e.settles) {
+            let what = match (&e.member, &e.category, e.settles.as_slice()) {
                 (Some(m), _, _) => a.member(m).map(|x| x.name.clone()).unwrap_or(m.clone()),
                 (_, Some(cat), _) => a.category(cat).map(|x| x.label.clone()).unwrap_or(cat.clone()),
-                (_, _, Some(p)) => format!("Règlement de la dette « {} »", debt_label(p)),
-                _ => String::new(),
+                (_, _, [p]) => format!("Règlement de la dette « {} »", debt_label(p)),
+                (_, _, []) => String::new(),
+                (_, _, ps) => format!("Règlement des dettes {}", ps.iter().map(|p| format!("« {} »", debt_label(p))).collect::<Vec<_>>().join(", ")),
             };
             json!({ "idx": i, "raw": e, "date": e.date.format("%d/%m/%Y").to_string(), "label": e.label,
                     "amount": e.amount, "what": what, "todo": e.is_unassigned(), "note": e.note,

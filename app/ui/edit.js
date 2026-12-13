@@ -13,14 +13,19 @@ const fixed = (n) => (Math.round(n * 100) / 100).toFixed(2);
 // --- bank lines
 function assignSelect(s, e = {}) {
   const o = s.options;
+  const settles = [e.settles ?? []].flat(); // one id or a list
+  const several = settles.length > 1;
   const opt = (v, label, sel) => `<option value="${esc(v)}" ${sel ? "selected" : ""}>${esc(label)}</option>`;
   return `<select data-f="assign" aria-label="Affectation">
-    ${opt("", "— à affecter —", !e.member && !e.category && !e.settles)}
+    ${opt("", "— à affecter —", !e.member && !e.category && !settles.length)}
     <optgroup label="Versement d'un propriétaire">${o.members.map((m) => opt(`m:${m.id}`, m.name, e.member === m.id)).join("")}</optgroup>
     <optgroup label="Dépense de l'exercice">${o.categories.map((c) => opt(`c:${c.id}`, c.label, e.category === c.id)).join("")}</optgroup>
     ${o.debts.length ? `<optgroup label="Règlement d'une dette reportée">${o.debts.map((p) =>
-      opt(`p:${p.id}`, `${p.label} (${p.exercice}, ${money(p.amount)})`, e.settles === p.id)).join("")}</optgroup>` : ""}
-  </select>`;
+      opt(`p:${p.id}`, `${p.label} (${p.exercice}, ${money(p.amount)})`, !several && settles[0] === p.id)).join("")}
+      ${o.debts.length > 1 ? opt("p*", "Plusieurs dettes…", several) : ""}</optgroup>` : ""}
+  </select>
+  <div class="debts" ${several ? "" : "hidden"}>${o.debts.map((p) => `<label><input type="checkbox" data-debt="${esc(p.id)}" ${settles.includes(p.id) ? "checked" : ""}>
+    ${esc(p.label)} (${p.exercice}, ${money(p.amount)})</label>`).join("")}</div>`;
 }
 
 function entryForm(s, line) {
@@ -69,6 +74,10 @@ function readEntry(tr, line) {
   if (k === "m") e.member = id;
   else if (k === "c") e.category = id;
   else if (k === "p") e.settles = id;
+  else if (k === "p*") {
+    e.settles = [...tr.querySelectorAll("[data-debt]:checked")].map((c) => c.dataset.debt);
+    if (e.settles.length < 2) throw "Cocher au moins deux dettes (ou choisir la dette dans la liste).";
+  }
   else if (line?.raw.note) e.note = line.raw.note; // still unassigned: keep the import note
   return e;
 }
@@ -117,6 +126,9 @@ function transfersPanel(s) {
 }
 
 // --- actions
+$("main").addEventListener("change", (ev) => {
+  if (ev.target.matches("[data-f=assign]")) ev.target.nextElementSibling.hidden = ev.target.value !== "p*";
+});
 $("main").addEventListener("click", async (ev) => {
   const b = ev.target.closest("[data-ed]");
   if (!b || !Y) return;

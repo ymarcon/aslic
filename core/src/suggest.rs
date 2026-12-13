@@ -55,14 +55,14 @@ pub fn suggest(assoc: &Association, y: &Year, history: &[Year], e: &Entry) -> Op
     let with = |member: Option<String>, category: Option<String>, settles: Option<String>| Entry {
         member,
         category,
-        settles,
+        settles: settles.into_iter().collect(),
         note: None,
         ..e.clone()
     };
 
     // 1. an open debt of about that amount, not paid yet this year
     if e.amount < Decimal::ZERO {
-        let paid: BTreeSet<&String> = y.entries.iter().filter_map(|x| x.settles.as_ref()).collect();
+        let paid: BTreeSet<&String> = y.entries.iter().flat_map(|x| &x.settles).collect();
         let gap = |p: &Payable| ((p.amount + e.amount).abs() / p.amount.max(-e.amount)).to_f64().unwrap_or(1.0);
         let best = y
             .opening
@@ -129,7 +129,7 @@ pub fn suggest(assoc: &Association, y: &Year, history: &[Year], e: &Entry) -> Op
     let target = e.amount.abs().to_f64()?;
     let mut best: Option<(f64, i32, &Entry)> = None;
     for (year, x) in std::iter::once(y).chain(history).flat_map(|h| h.entries.iter().map(move |x| (h.year, x))) {
-        if x.is_unassigned() || x.settles.is_some() || (x.amount > Decimal::ZERO) != (e.amount > Decimal::ZERO) {
+        if x.is_unassigned() || !x.settles.is_empty() || (x.amount > Decimal::ZERO) != (e.amount > Decimal::ZERO) {
             continue;
         }
         // the assignment must still make sense this year

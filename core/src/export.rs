@@ -187,10 +187,10 @@ pub fn write_xlsx(assoc: &Association, y: &Year, provisional: bool, path: &Path)
     let rows: Vec<Vec<Cell>> = entries
         .iter()
         .map(|e| {
-            let (kind, what) = match (&e.member, &e.category, &e.settles) {
-                (Some(m), _, _) => ("Règlement copro", assoc.member(m).map(|x| x.name.clone()).unwrap_or(m.clone())),
-                (_, Some(k), _) => ("Dépense", assoc.category(k).map(|x| x.label.clone()).unwrap_or(k.clone())),
-                (_, _, Some(p)) => ("Règlement de dette", p.clone()),
+            let (kind, what) = match (&e.member, &e.category) {
+                (Some(m), _) => ("Règlement copro", assoc.member(m).map(|x| x.name.clone()).unwrap_or(m.clone())),
+                (_, Some(k)) => ("Dépense", assoc.category(k).map(|x| x.label.clone()).unwrap_or(k.clone())),
+                _ if !e.settles.is_empty() => ("Règlement de dette", e.settles.join(", ")),
                 _ => ("", String::new()),
             };
             let out = if e.amount < zero { Money(-e.amount) } else { Empty };
