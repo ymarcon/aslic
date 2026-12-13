@@ -134,3 +134,15 @@ th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
 .d-legend { width: auto; flex: 1; min-width: 380px; }
 .d-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .45rem; vertical-align: -1px; }
 .d-legend .muted { color: var(--muted); }
+
+/* Aide */
+.help { max-width: 52rem; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: .5rem 2rem 2rem; line-height: 1.55; }
+.help h1 { font-size: 1.5rem; }
+.help h2 { font-size: 1.2rem; margin-top: 2rem; padding-top: .5rem; border-top: 1px solid var(--line); }
+.help h3 { font-size: 1rem; margin: 1.4rem 0 .4rem; }
+.help h1, .help h2, .help h3 { scroll-margin-top: 4.5rem; }
+.help table { width: auto; margin: .5rem 0; }
+.help code { background: #eef1f4; padding: 0 .25rem; border-radius: 3px; font-size: .9em; }
+.help pre { background: #f6f8fa; border: 1px solid var(--line); border-radius: 6px; padding: .75rem 1rem; overflow: auto; }
+.help blockquote { margin: 1rem 0; padding: .5rem 1rem; border-left: 3px solid var(--accent); background: #f3f7fb; }
+.help a { color: var(--accent); }
