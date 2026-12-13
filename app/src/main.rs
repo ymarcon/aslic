@@ -164,14 +164,14 @@ fn import_csv(dir: String, year: i32, file: String) -> R {
     Ok(json!({ "added": added, "payables": payables, "errors": errors }))
 }
 
-/// One PDF per member in <dir>/courriers/<year>/<appels|arretes>/, then opens that folder.
+/// One PDF per member in <dir>/<year>/<appels|arretes>/, then opens that folder.
 /// kind: "call" | "statement".
 #[tauri::command]
 fn letters(dir: String, year: i32, kind: String) -> R {
     let f = folder(&dir)?;
     let y = f.year(year).map_err(err)?;
     let sub = if kind == "call" { "appels" } else { "arretes" };
-    let out = f.dir.join("courriers").join(year.to_string()).join(sub);
+    let out = f.year_dir(year).join(sub);
     let today = chrono::Local::now().date_naive();
     let provisional = f.provisional(year).map_err(err)?;
     let files = letters::write_all(&f.assoc, &y, &kind, today, provisional, &out).map_err(err)?;
@@ -249,12 +249,12 @@ fn put_transfer(dir: String, year: i32, index: Option<usize>, original: Option<V
     Ok(json!(null))
 }
 
-/// Year workbook in <dir>/exports/compta-<year>.xlsx, opened in the spreadsheet app.
+/// Year workbook in <dir>/<year>/compta-<year>.xlsx, opened in the spreadsheet app.
 #[tauri::command]
 fn export_xlsx(dir: String, year: i32) -> R {
     let f = folder(&dir)?;
     let y = f.year(year).map_err(err)?;
-    let file = f.dir.join("exports").join(format!("compta-{year}.xlsx"));
+    let file = f.year_dir(year).join(format!("compta-{year}.xlsx"));
     aslic_core::export::write_xlsx(&f.assoc, &y, f.provisional(year).map_err(err)?, &file)
         .map_err(|e| format!("{e:#} (si le fichier est ouvert dans un tableur, le fermer puis réessayer)"))?;
     let _ = tauri_plugin_opener::open_path(&file, None::<&str>);
@@ -283,7 +283,7 @@ fn preview_letter(dir: String, year: i32, kind: String) -> R {
     }
     .map_err(err)?;
     let pdf = letters::render(&[data]).map_err(err)?.remove(0);
-    let out = f.dir.join("courriers").join(year.to_string());
+    let out = f.year_dir(year);
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let file = out.join(format!("apercu-{}.pdf", if kind == "call" { "appel" } else { "arrete" }));
     std::fs::write(&file, pdf).map_err(|e| e.to_string())?;
@@ -337,7 +337,7 @@ mod tests {
     #[test]
     fn summary_of_real_data() {
         let d = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/asl");
-        if !std::path::Path::new(d).join("2025.json").exists() {
+        if !std::path::Path::new(d).join("2025/exercice.json").exists() {
             return;
         }
         let s = super::summary(d.into(), 2025).unwrap();
@@ -356,9 +356,9 @@ mod tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/test-app-assoc");
         let _ = std::fs::remove_dir_all(dir);
         std::fs::create_dir_all(dir).unwrap();
-        for f in ["association.toml", "2025.json"] {
-            std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
-        }
+        // copied in the earlier layout (2025.json at the top): opening migrates it
+        std::fs::copy(format!("{src}/association.toml"), format!("{dir}/association.toml")).unwrap();
+        std::fs::copy(format!("{src}/2025/exercice.json"), format!("{dir}/2025.json")).unwrap();
         let before = super::summary(dir.into(), 2025).unwrap();
         // what the screen receives, edited like the screen does, sent back
         let mut a = super::get_assoc(dir.into()).unwrap()["assoc"].clone();
@@ -388,9 +388,9 @@ mod tests {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/test-app-entries");
         let _ = std::fs::remove_dir_all(dir);
         std::fs::create_dir_all(dir).unwrap();
-        for f in ["association.toml", "2025.json"] {
-            std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
-        }
+        // copied in the earlier layout (2025.json at the top): opening migrates it
+        std::fs::copy(format!("{src}/association.toml"), format!("{dir}/association.toml")).unwrap();
+        std::fs::copy(format!("{src}/2025/exercice.json"), format!("{dir}/2025.json")).unwrap();
         let s = super::summary(dir.into(), 2025).unwrap();
         let line = &s["entries"][0];
         let (idx, raw) = (line["idx"].as_u64().map(|i| i as usize), line["raw"].clone());

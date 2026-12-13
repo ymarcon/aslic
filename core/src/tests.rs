@@ -113,7 +113,7 @@ fn amounts_and_dates_in_french() {
 
 fn data() -> Option<PathBuf> {
     let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/asl");
-    d.join("2025.json").exists().then_some(d)
+    d.join("2025/exercice.json").exists().then_some(d)
 }
 
 fn expected(d: &std::path::Path) -> serde_json::Value {
@@ -140,7 +140,7 @@ fn shares_match_the_sheet() {
 fn closing_2025_matches_the_sheet() {
     let Some(d) = data() else { return };
     let a = Association::load(&d.join("association.toml")).unwrap();
-    let y = Year::load(&d.join("2025.json")).unwrap();
+    let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let exp = expected(&d);
     let c = close(&a, &y).unwrap();
 
@@ -159,7 +159,7 @@ fn closing_2025_matches_the_sheet() {
 fn call_2025_is_budget_share_minus_credit() {
     let Some(d) = data() else { return };
     let a = Association::load(&d.join("association.toml")).unwrap();
-    let y = Year::load(&d.join("2025.json")).unwrap();
+    let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let calls = calls(&a, &Year { entries: vec![], ..y.clone() }).unwrap();
     for c in &calls {
         assert_eq!(c.due, (c.share - c.balance).max(Decimal::ZERO), "{}", c.member);
@@ -173,7 +173,7 @@ fn call_2025_is_budget_share_minus_credit() {
 fn csv_import_rebuilds_the_year() {
     let Some(d) = data() else { return };
     let a = Association::load(&d.join("association.toml")).unwrap();
-    let y = Year::load(&d.join("2025.json")).unwrap();
+    let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let mut empty = Year { entries: vec![], payables: vec![], ..y.clone() };
     let imp = import::parse(&std::fs::read_to_string(d.join("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
 
@@ -208,7 +208,7 @@ fn letters_match_the_sheet_and_render() {
     use crate::letters::*;
     let Some(d) = data() else { return };
     let a = Association::load(&d.join("association.toml")).unwrap();
-    let y = Year::load(&d.join("2025.json")).unwrap();
+    let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let on = chrono::NaiveDate::from_ymd_opt(2025, 5, 1).unwrap();
     let exp = expected(&d);
 
@@ -419,7 +419,7 @@ fn xlsx_export_writes_every_sheet() {
 
     let Some(d) = data() else { return };
     let a = Association::load(&d.join("association.toml")).unwrap();
-    let y = Year::load(&d.join("2025.json")).unwrap();
+    let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     crate::export::write_xlsx(&a, &y, true, &out.join("2025.xlsx")).unwrap();
 }
 
@@ -438,7 +438,16 @@ fn edit_entries_payables_and_transfers() {
     }))
     .unwrap();
     y2025.save(&dir.join("2025.json")).unwrap();
+    // earlier layout, with generated files: opening moves everything into 2025/
+    std::fs::create_dir_all(dir.join("courriers/2025/appels")).unwrap();
+    std::fs::write(dir.join("courriers/2025/appels/appel-2025-K.pdf"), "pdf").unwrap();
+    std::fs::create_dir_all(dir.join("exports")).unwrap();
+    std::fs::write(dir.join("exports/compta-2025.xlsx"), "xlsx").unwrap();
     let f = Folder::open(&dir).unwrap();
+    for (gone, there) in [("2025.json", "2025/exercice.json"), ("courriers", "2025/appels/appel-2025-K.pdf"), ("exports", "2025/compta-2025.xlsx")] {
+        assert!(!dir.join(gone).exists() && dir.join(there).exists(), "{there}");
+    }
+    assert_eq!(f.years(), vec![2025]);
     let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
     let line = |y: &Year, i: usize| (i, y.entries[i].clone());
 
@@ -495,5 +504,7 @@ fn edit_entries_payables_and_transfers() {
 
     // all assigned: closing works, then everything is locked
     f.close_year(2025).unwrap();
+    assert!(dir.join("2026/exercice.json").exists()); // closing prepared 2026 in its own folder
+    assert_eq!(f.years(), vec![2025, 2026]);
     assert!(f.put_entry(2025, None, Some(Entry { category: Some("route".into()), ..base })).is_err());
 }

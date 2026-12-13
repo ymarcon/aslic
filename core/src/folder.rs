@@ -1,4 +1,5 @@
-//! An association folder: `association.toml` + one `<year>.json` per fiscal year.
+//! An association folder: `association.toml` + one folder per fiscal year:
+//! `<year>/exercice.json`, with that year's letters (`appels/`, `arretes/`) and exports next to it.
 //!
 //! Invariants kept here:
 //! - years are closed in order and reopened in reverse order, so open years are always the latest ones;
@@ -21,7 +22,53 @@ impl Folder {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
         let dir = dir.as_ref().to_path_buf();
         let assoc = Association::load(&dir.join("association.toml"))?;
-        Ok(Self { dir, assoc })
+        let f = Self { dir, assoc };
+        f.migrate()?;
+        Ok(f)
+    }
+
+    /// Earlier layout: `<year>.json`, `courriers/<year>/…`, `exports/compta-<year>.xlsx` → `<year>/…`.
+    fn migrate(&self) -> Result<()> {
+        let years: Vec<i32> = std::fs::read_dir(&self.dir)?
+            .flatten()
+            .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
+            .filter(|y| (1900..3000).contains(y))
+            .collect();
+        for year in years {
+            let target = self.path(year);
+            if target.exists() {
+                bail!("{year}.json et {} existent tous les deux : garder un seul des deux", target.display());
+            }
+            std::fs::create_dir_all(self.year_dir(year))?;
+            std::fs::rename(self.dir.join(format!("{year}.json")), &target)?;
+        }
+        // generated files: moved when the place is free, old folders removed once empty
+        let old = self.dir.join("courriers");
+        for e in std::fs::read_dir(&old).into_iter().flatten().flatten() {
+            let Some(year) = e.file_name().to_str().and_then(|n| n.parse::<i32>().ok()) else { continue };
+            for f in std::fs::read_dir(e.path())?.flatten() {
+                let to = self.year_dir(year).join(f.file_name());
+                if !to.exists() {
+                    std::fs::create_dir_all(self.year_dir(year))?;
+                    std::fs::rename(f.path(), to)?;
+                }
+            }
+            let _ = std::fs::remove_dir(e.path());
+        }
+        let _ = std::fs::remove_dir(&old);
+        let exports = self.dir.join("exports");
+        for e in std::fs::read_dir(&exports).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let year = name.strip_prefix("compta-").and_then(|n| n.strip_suffix(".xlsx")).and_then(|n| n.parse::<i32>().ok());
+            if let Some(year) = year
+                && self.year_dir(year).exists()
+                && !self.year_dir(year).join(&name).exists()
+            {
+                std::fs::rename(e.path(), self.year_dir(year).join(&name))?;
+            }
+        }
+        let _ = std::fs::remove_dir(&exports);
+        Ok(())
     }
 
     pub fn years(&self) -> Vec<i32> {
@@ -29,14 +76,20 @@ impl Folder {
             .into_iter()
             .flatten()
             .flatten()
-            .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .filter(|&y| self.path(y).exists())
             .collect();
         ys.sort();
         ys
     }
 
+    /// Folder of one year: its accounts, letters and exports.
+    pub fn year_dir(&self, year: i32) -> PathBuf {
+        self.dir.join(year.to_string())
+    }
+
     fn path(&self, year: i32) -> PathBuf {
-        self.dir.join(format!("{year}.json"))
+        self.year_dir(year).join("exercice.json")
     }
 
     pub fn year(&self, year: i32) -> Result<Year> {
@@ -45,7 +98,14 @@ impl Folder {
 
     pub fn try_year(&self, year: i32) -> Result<Option<Year>> {
         let p = self.path(year);
-        if p.exists() { Year::load(&p).map(Some) } else { Ok(None) }
+        if !p.exists() {
+            return Ok(None);
+        }
+        let y = Year::load(&p)?;
+        if y.year != year {
+            bail!("{} contient l'exercice {}, pas {year}", p.display(), y.year);
+        }
+        Ok(Some(y))
     }
 
     /// Save an open year, then carry its closing into the following years' openings.
