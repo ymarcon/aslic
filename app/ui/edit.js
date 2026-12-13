@@ -63,7 +63,15 @@ function entriesTotals(s) {
   return card(rows.length === s.entries.length ? "Opérations" : `Opérations affichées (sur ${s.entries.length})`, rows.length)
     + card("Crédits", bal(fixed(credit))) + card("Débits", bal(fixed(debit))) + card("Solde", bal(fixed(credit + debit)));
 }
-const whatLabel = () => (filterWhat.size ? `Affectation : ${filterWhat.size === 1 ? [...filterWhat][0] : `${filterWhat.size} choisies`}` : "Affectation : toutes");
+let filterGroups = []; // [title, names] of the list shown
+const openGroups = new Set(); // groups unfolded
+// a whole group ticked is named by its title
+function whatLabel() {
+  if (!filterWhat.size) return "Affectation : toutes";
+  const full = filterGroups.filter(([, ws]) => ws.length && ws.every((w) => filterWhat.has(w)));
+  const parts = [...full.map(([t]) => t), ...[...filterWhat].filter((w) => !full.some(([, ws]) => ws.includes(w)))];
+  return `Affectation : ${parts.length <= 2 ? parts.join(" + ") : `${filterWhat.size} choisies`}`;
+}
 // redraw only what the filters change (typing keeps the focus)
 function filterEntries() {
   document.querySelectorAll("tr[data-row]").forEach((tr) => (tr.hidden = !shown(Y.entries.find((e) => e.idx === Number(tr.dataset.row)))));
@@ -86,10 +94,13 @@ function entriesFilters(s) {
   for (const w of filterWhat) if (!count.has(w)) count.set(w, 0); // chosen in another year: can still be unticked
   const item = (w) => `<label><input type="checkbox" data-ef="${esc(w)}" ${filterWhat.has(w) ? "checked" : ""}> ${esc(w)} <small>${count.get(w)}</small></label>`;
   const names = [...count.keys()].sort((a, b) => a.localeCompare(b, "fr"));
-  const groups = GROUPS.map(([k, title]) => {
-    const ws = names.filter((w) => kind.get(w) === k);
-    return ws.length ? `<div class="ef-group"><label class="ef-head"><input type="checkbox" data-efg> ${title}
-      <small>${ws.reduce((t, w) => t + count.get(w), 0)}</small></label>${ws.map(item).join("")}</div>` : "";
+  filterGroups = GROUPS.map(([k, title]) => [title, names.filter((w) => kind.get(w) === k)]);
+  const groups = filterGroups.map(([title, ws]) => {
+    const open = openGroups.has(title);
+    return ws.length ? `<div class="ef-group"><div class="ef-head">
+        <button type="button" class="ef-fold" data-group="${esc(title)}" aria-expanded="${open}" title="${open ? "Replier" : "Déplier"}">${open ? "▾" : "▸"}</button>
+        <label><input type="checkbox" data-efg> ${title}</label><small>${ws.reduce((t, w) => t + count.get(w), 0)}</small></div>
+      <div class="ef-items" ${open ? "" : "hidden"}>${ws.map(item).join("")}</div></div>` : "";
   });
   const other = names.filter((w) => w !== TODO && !GROUPS.some(([k]) => kind.get(w) === k)); // chosen elsewhere, absent here
   return `<div class="filters">
@@ -100,6 +111,21 @@ function entriesFilters(s) {
     <button data-ed="ef-reset" ${filterText || filterWhat.size ? "" : "hidden"}>Effacer les filtres</button>
   </div>`;
 }
+// keep the open list inside the window: below its button (above when there is more room there),
+// shifted left if needed, scrolling inside if too tall
+function placeList() {
+  const list = document.querySelector(".ef-what[open] .ef-list");
+  if (!list) return;
+  const button = list.parentElement.getBoundingClientRect(), margin = 12;
+  const below = innerHeight - button.bottom - margin, above = button.top - margin;
+  const up = below < 250 && above > below;
+  Object.assign(list.style, { top: up ? "auto" : "100%", bottom: up ? "100%" : "auto", maxHeight: `${up ? above : below}px`, left: "0px" });
+  const right = button.left + list.offsetWidth;
+  if (right > innerWidth - margin) list.style.left = `${Math.max(margin - button.left, innerWidth - margin - right)}px`;
+}
+addEventListener("resize", placeList);
+document.addEventListener("toggle", (ev) => ev.target.matches?.(".ef-what") && placeList(), true);
+
 // a group's box: ticked when all its lines are, half-ticked when some are
 function syncGroups() {
   document.querySelectorAll(".ef-group").forEach((g) => {
@@ -199,7 +225,20 @@ function transfersPanel(s) {
 document.addEventListener("click", (ev) => {
   const open = document.querySelector(".ef-what[open]");
   if (open && !open.contains(ev.target)) open.open = false;
-  if (ev.target.closest(".ef-what summary")) syncGroups();
+  if (ev.target.closest(".ef-what summary")) {
+    syncGroups();
+  }
+  const fold = ev.target.closest(".ef-fold");
+  if (fold) {
+    const items = fold.closest(".ef-group").querySelector(".ef-items"), title = fold.dataset.group;
+    items.hidden = !items.hidden;
+    if (items.hidden) openGroups.delete(title);
+    else openGroups.add(title);
+    fold.textContent = items.hidden ? "▸" : "▾";
+    fold.setAttribute("aria-expanded", !items.hidden);
+    fold.title = items.hidden ? "Déplier" : "Replier";
+    placeList();
+  }
 });
 $("main").addEventListener("input", (ev) => {
   if (ev.target.id !== "ef-text") return;
