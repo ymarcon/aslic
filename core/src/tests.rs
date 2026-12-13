@@ -390,3 +390,30 @@ fn letterhead_is_kept_per_year() {
     f.close_year(2025).unwrap();
     assert!(f.set_letterhead(2025, lh).is_err());
 }
+
+#[test]
+fn xlsx_export_writes_every_sheet() {
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/export-sample");
+    // small case with a transfer: the Transferts sheet appears
+    let (a, mut y) = small_2026();
+    y.transfers.push(Transfer {
+        date: chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+        label: "Reprise du solde vendeur".into(),
+        from: "B".into(),
+        to: "S".into(),
+        amount: dec!(30),
+    });
+    let f = out.join("small-2026.xlsx");
+    crate::export::write_xlsx(&a, &y, true, &f).unwrap();
+    let bytes = std::fs::read(&f).unwrap();
+    assert!(bytes.starts_with(b"PK"), "xlsx is a zip");
+    // invalid year: refused, nothing half-written
+    y.transfers[0].to = "B".into();
+    assert!(crate::export::write_xlsx(&a, &y, true, &out.join("bad.xlsx")).is_err());
+    assert!(!out.join("bad.xlsx").exists());
+
+    let Some(d) = data() else { return };
+    let a = Association::load(&d.join("association.toml")).unwrap();
+    let y = Year::load(&d.join("2025.json")).unwrap();
+    crate::export::write_xlsx(&a, &y, true, &out.join("2025.xlsx")).unwrap();
+}

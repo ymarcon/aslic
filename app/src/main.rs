@@ -180,6 +180,18 @@ fn set_budget(dir: String, year: i32, budget: BTreeMap<String, String>, ag_date:
     Ok(json!(null))
 }
 
+/// Year workbook in <dir>/exports/compta-<year>.xlsx, opened in the spreadsheet app.
+#[tauri::command]
+fn export_xlsx(dir: String, year: i32) -> R {
+    let f = folder(&dir)?;
+    let y = f.year(year).map_err(err)?;
+    let file = f.dir.join("exports").join(format!("compta-{year}.xlsx"));
+    aslic_core::export::write_xlsx(&f.assoc, &y, f.provisional(year).map_err(err)?, &file)
+        .map_err(|e| format!("{e:#} (si le fichier est ouvert dans un tableur, le fermer puis réessayer)"))?;
+    let _ = tauri_plugin_opener::open_path(&file, None::<&str>);
+    Ok(json!({ "file": file }))
+}
+
 /// Association details and letter texts of one year.
 #[tauri::command]
 fn set_letterhead(dir: String, year: i32, letterhead: Value) -> R {
@@ -246,7 +258,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter])
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -20,7 +20,7 @@ async function openDir(d, keep = null, notice = "") {
     $("name").textContent = a.name;
     $("year").innerHTML = a.years.map((y) => `<option>${y}</option>`).join("");
     $("year").value = keep && a.years.includes(keep) ? keep : a.current;
-    for (const b of ["year", "import", "calls", "statements", "assoc"]) $(b).hidden = false;
+    for (const b of ["year", "import", "calls", "statements", "xlsx", "assoc"]) $(b).hidden = false;
     await show(notice);
   } catch (e) {
     $("main").innerHTML = `<div class="alert">${esc(e)}</div>`;
@@ -269,6 +269,14 @@ $("open").onclick = async () => {
 };
 $("year").onchange = () => show();
 $("assoc").onclick = () => openSettings();
+$("xlsx").onclick = async () => {
+  try {
+    const r = await invoke("export_xlsx", { dir, year: Number($("year").value) });
+    show(`<div class="alert ok">Classeur enregistré : ${esc(r.file)}</div>`);
+  } catch (e) {
+    show(`<div class="alert">${esc(e)}</div>`);
+  }
+};
 $("import").onclick = async () => {
   const file = await open({ title: "Opérations au format Compta (CSV)", filters: [{ name: "CSV", extensions: ["csv"] }] });
   if (!file) return;
