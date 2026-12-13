@@ -88,5 +88,4 @@ th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
   background: #fff; border: 1px solid #ccd; border-radius: 6px; box-shadow: 0 4px 16px #0002; padding: .4rem .6rem; display: grid; gap: .2rem; }
 .ef-list label { display: flex; gap: .4rem; align-items: baseline; white-space: nowrap; }
 .ef-list small { margin-left: auto; color: #889; }
-tfoot td { border-top: 2px solid #ccd; font-size: .95em; vertical-align: top; }
-tfoot td.n div { white-space: nowrap; }
+#entries-foot { margin-bottom: .75rem; }

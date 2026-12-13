@@ -59,8 +59,9 @@ function entriesTotals(s) {
   const rows = s.entries.filter(shown);
   const credit = rows.reduce((t, e) => t + Math.max(Number(e.amount), 0), 0);
   const debit = rows.reduce((t, e) => t + Math.min(Number(e.amount), 0), 0);
-  return `<tr><td colspan="3">${rows.length === s.entries.length ? `${rows.length} opération(s)` : `${rows.length} opération(s) affichée(s) sur ${s.entries.length}`}</td>
-    <td class="n"><div>Crédits ${bal(fixed(credit))}</div><div>Débits ${bal(fixed(debit))}</div><div><b>Solde ${bal(fixed(credit + debit))}</b></div></td><td></td></tr>`;
+  const card = (k, v) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`;
+  return card(rows.length === s.entries.length ? "Opérations" : `Opérations affichées (sur ${s.entries.length})`, rows.length)
+    + card("Crédits", bal(fixed(credit))) + card("Débits", bal(fixed(debit))) + card("Solde", bal(fixed(credit + debit)));
 }
 const whatLabel = () => (filterWhat.size ? `Affectation : ${filterWhat.size === 1 ? [...filterWhat][0] : `${filterWhat.size} choisies`}` : "Affectation : toutes");
 // redraw only what the filters change (typing keeps the focus)
@@ -104,9 +105,9 @@ function entriesPanel(s) {
       ${s.entries.filter((e) => e.todo && e.suggest).length > 1 ? `<button data-ed="accept-all">Accepter les ${s.entries.filter((e) => e.todo && e.suggest).length} suggestions</button>` : ""}
       <button data-ed="entry-new">+ Ajouter une opération</button></div>` : ""}
     ${entriesFilters(s)}
+    <div class="cards" id="entries-foot">${entriesTotals(s)}</div>
     <table class="form"><thead><tr><th>Date</th><th>Libellé</th><th>Affectation</th><th class="n">Montant</th><th></th></tr></thead>
-    <tbody>${editing === "new" ? entryForm(s, null) : ""}${s.entries.map(row).join("")}</tbody>
-    <tfoot id="entries-foot">${entriesTotals(s)}</tfoot></table>`;
+    <tbody>${editing === "new" ? entryForm(s, null) : ""}${s.entries.map(row).join("")}</tbody></table>`;
 }
 
 function readEntry(tr, line) {
