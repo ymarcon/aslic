@@ -2,7 +2,7 @@
 
 //! Thin layer: each command loads the files, calls aslic-core, returns JSON. No state kept.
 
-use aslic_core::{compta, import, model::*};
+use aslic_core::{compta, import, letters, model::*};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -121,10 +121,22 @@ fn import_csv(dir: String, year: i32, file: String) -> R {
     Ok(json!({ "added": added, "payables": payables, "errors": errors }))
 }
 
+/// One PDF per member in <dir>/courriers/<year>/, then opens that folder. kind: "call" | "statement".
+#[tauri::command]
+fn letters(dir: String, year: i32, kind: String) -> R {
+    let (d, a, y) = load(&dir, year)?;
+    let out = d.join("courriers").join(year.to_string());
+    let today = chrono::Local::now().date_naive();
+    let files = letters::write_all(&a, &y, &kind, today, &out).map_err(err)?;
+    let _ = tauri_plugin_opener::open_path(&out, None::<&str>);
+    Ok(json!({ "count": files.len(), "folder": out }))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv])
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

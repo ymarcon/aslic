@@ -194,6 +194,7 @@ pub fn next_year(y: &Year, c: &Closing, budget: BTreeMap<CategoryId, Money>) -> 
     Year {
         year: y.year + 1,
         closed: false,
+        ag_date: None,
         opening: Opening {
             bank: c.bank,
             members: c.balances.clone(),

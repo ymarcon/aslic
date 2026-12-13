@@ -19,7 +19,7 @@ async function openDir(d) {
     $("name").textContent = a.name;
     $("year").innerHTML = a.years.map((y) => `<option>${y}</option>`).join("");
     $("year").value = a.years.at(-1);
-    $("year").hidden = $("import").hidden = false;
+    for (const b of ["year", "import", "calls", "statements"]) $(b).hidden = false;
     await show();
   } catch (e) {
     $("main").innerHTML = `<div class="alert">${esc(e)}</div>`;
@@ -108,5 +108,16 @@ $("import").onclick = async () => {
     await show(`<div class="alert">${esc(e)}</div>`);
   }
 };
+
+async function letters(kind, what) {
+  try {
+    const r = await invoke("letters", { dir, year: Number($("year").value), kind });
+    await show(`<div class="alert ok">${r.count} ${what} enregistré(s) dans ${esc(r.folder)}</div>`);
+  } catch (e) {
+    await show(`<div class="alert">${esc(e)}</div>`);
+  }
+}
+$("calls").onclick = () => letters("call", "appel(s) de charges");
+$("statements").onclick = () => letters("statement", "arrêté(s) des comptes");
 
 if (dir) openDir(dir);

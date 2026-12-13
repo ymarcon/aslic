@@ -21,6 +21,20 @@ pub struct Association {
     pub share_tables: Vec<ShareTable>,
     pub members: Vec<Member>,
     pub categories: Vec<Category>,
+    pub letters: Letters,
+}
+
+/// Texts of the letters. Placeholders: {annee}, {annee_precedente}, {date_ag}.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Letters {
+    /// Body of the call for payment.
+    pub call: String,
+    /// Alternative bodies, chosen by `Member::letter`.
+    #[serde(default)]
+    pub variants: BTreeMap<String, String>,
+    /// How to pay (cheque payee, bank, IBAN, BIC), printed under the amount due.
+    pub payment: String,
+    pub signature: String,
 }
 
 /// A stretch of road the shares are computed from.
@@ -71,6 +85,9 @@ pub struct Year {
     pub year: i32,
     #[serde(default)]
     pub closed: bool,
+    /// Date of the general assembly that voted this year's budget.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ag_date: Option<NaiveDate>,
     pub opening: Opening,
     /// Budget voted by the general assembly, per category.
     #[serde(default)]

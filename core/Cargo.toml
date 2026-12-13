@@ -11,6 +11,9 @@ rust_decimal = { version = "1", features = ["serde-with-str"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
+typst = "0.15"
+typst-pdf = "0.15"
+typst-as-lib = { version = "0.18", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }
 
 [dev-dependencies]
 rust_decimal_macros = "1"

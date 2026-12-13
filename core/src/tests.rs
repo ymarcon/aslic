@@ -106,3 +106,47 @@ fn csv_import_rebuilds_the_year() {
         assert!(y.entries.contains(e), "unexpected {e:?}");
     }
 }
+
+#[test]
+fn eur_in_french() {
+    use crate::letters::eur;
+    assert_eq!(eur(dec!(1062.476)), "1\u{202F}062,48\u{A0}€");
+    assert_eq!(eur(dec!(-84.08)), "−84,08\u{A0}€");
+    assert_eq!(eur(dec!(0)), "0,00\u{A0}€");
+}
+
+#[test]
+fn letters_match_the_sheet_and_render() {
+    use crate::letters::*;
+    let Some(d) = data() else { return };
+    let a = Association::load(&d.join("association.toml")).unwrap();
+    let y = Year::load(&d.join("2025.json")).unwrap();
+    let on = chrono::NaiveDate::from_ymd_opt(2025, 5, 1).unwrap();
+    let exp = expected(&d);
+
+    // call as sent before any 2025 payment: 2 dwellings on A+B, 1062.48 − 669.14 credit = 393.34 (sheet "Appel")
+    let before = Year { entries: vec![], ..y.clone() };
+    let docs: Vec<_> = a.members.iter().map(|m| call_data(&a, &before, &m.id, on).unwrap()).collect();
+    assert!(docs.iter().any(|c| c["doc"]["result"] == "393,34\u{A0}€" && c["doc"]["share"] == "1\u{202F}062,48\u{A0}€"));
+    assert!(docs.iter().all(|c| !c["doc"]["body"].as_str().unwrap().contains('{')), "placeholder left");
+
+    // statement: final line = sheet balance (± 1 cent)
+    for m in &a.members {
+        let s = statement_data(&a, &y, &m.id, on).unwrap();
+        let shown = s["doc"]["result"].as_str().unwrap().replace(['\u{202F}', '\u{A0}', '€'], "").replace(',', ".");
+        let want = money(&exp["balances"][&m.id]).abs();
+        assert!((Decimal::from_str(&shown).unwrap() - want).abs() <= dec!(0.01), "{}: {shown} vs {want}", m.id);
+    }
+
+    // render one of each, kept in target/ for a visual check
+    let pdfs = render(&[docs[0].clone(), statement_data(&a, &y, &a.members[0].id, on).unwrap()]).unwrap();
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/letters-sample");
+    std::fs::create_dir_all(&out).unwrap();
+    for (i, pdf) in pdfs.iter().enumerate() {
+        assert!(pdf.starts_with(b"%PDF"));
+        std::fs::write(out.join(format!("{i}.pdf")), pdf).unwrap();
+    }
+    let files = write_all(&a, &y, "statement", on, &out).unwrap();
+    assert_eq!(files.len(), a.members.len());
+    assert!(write_all(&a, &y, "autre", on, &out).is_err());
+}
