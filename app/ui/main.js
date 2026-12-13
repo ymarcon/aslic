@@ -214,8 +214,8 @@ const num = (v) => Number(String(v).replace(/[\s\u202f€]/g, "").replace(",", "
 
 // live subtotals while typing
 $("main").addEventListener("input", (e) => {
-  if (!e.target.matches("input.amount")) return;
-  const inputs = [...document.querySelectorAll("input.amount")];
+  if (!e.target.matches("#budget input[data-cat]")) return;
+  const inputs = [...document.querySelectorAll("#budget input[data-cat]")];
   const total = (sel) => inputs.filter(sel).reduce((t, i) => t + num(i.value), 0);
   for (const tr of document.querySelectorAll("#budget tr[data-sum]")) {
     const g = tr.dataset.sum;
@@ -251,12 +251,18 @@ $("main").addEventListener("click", async (e) => {
   const a = e.target.closest("[data-act]");
   if (a) return act(a.dataset.act);
   if (e.target.id !== "save-budget") return;
-  const budget = Object.fromEntries([...document.querySelectorAll("input.amount")].map((i) => [i.dataset.cat, i.value]));
+  // only the budget table: other tabs' forms (debts, transfers, bank lines) also have amount fields
+  const budget = Object.fromEntries([...document.querySelectorAll("#budget input[data-cat]")].map((i) => [i.dataset.cat, i.value]));
   try {
     await invoke("set_budget", { dir, year: Number($("year").value), budget, agDate: $("ag").value || null });
     show(`<div class="alert ok">Budget enregistré.</div>`);
   } catch (err) {
-    show(`<div class="alert">${esc(err)}</div>`);
+    // keep what was typed: show the error above the form instead of reloading
+    document.querySelector(".budget-error")?.remove();
+    const box = document.createElement("div");
+    box.className = "alert budget-error";
+    box.textContent = `Budget non enregistré : ${err}`;
+    $("p-expenses").prepend(box);
   }
 });
 

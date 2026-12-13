@@ -411,5 +411,14 @@ mod tests {
         super::put_payable(dir.into(), 2025, None, Some(p)).unwrap();
         let after = super::summary(dir.into(), 2025).unwrap();
         assert!(after["payables"].as_array().unwrap().iter().any(|p| p["label"] == "Neige" && p["editable"] == true));
+
+        // the budget as the Dépenses tab sends it: French amounts, empty lines
+        let mut b: std::collections::BTreeMap<String, String> = s["categories"].as_array().unwrap().iter().map(|c| (c["id"].as_str().unwrap().to_string(), String::new())).collect();
+        let first = b.keys().next().unwrap().clone();
+        b.insert(first.clone(), "1 234,50".into());
+        super::set_budget(dir.into(), 2025, b, Some("2025-04-26".into())).unwrap();
+        let cats = super::summary(dir.into(), 2025).unwrap()["categories"].clone();
+        let saved: Vec<(String, String)> = cats.as_array().unwrap().iter().map(|c| (c["id"].as_str().unwrap().into(), c["budget"].as_str().unwrap_or("0").into())).filter(|(_, v)| v != "0").collect();
+        assert_eq!(saved, vec![(first, "1234.50".to_string())]);
     }
 }
