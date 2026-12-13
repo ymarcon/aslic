@@ -61,8 +61,10 @@ let beforeHelp = null; // screen to come back to
 
 async function showHelp() {
   const text = await fetch("aide.md").then((r) => r.text()).catch((e) => `Aide introuvable : ${e}`);
+  const version = await window.__TAURI__.app.getVersion().catch(() => "?");
   if (!document.querySelector(".help")) beforeHelp = $("main").innerHTML;
-  $("main").innerHTML = `<div class="yearbar"><button data-help="back">← Retour</button></div>
+  $("main").innerHTML = `<div class="yearbar"><button data-help="back">← Retour</button>
+    <span class="hint">Compta ASL, version ${esc(version)}</span></div>
     <article class="help">${markdown(text)}</article>`;
   window.scrollTo(0, 0);
 }
