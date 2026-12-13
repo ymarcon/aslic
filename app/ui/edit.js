@@ -73,19 +73,41 @@ function filterEntries() {
   if (sum) sum.textContent = whatLabel();
   const reset = document.querySelector("[data-ed=ef-reset]");
   if (reset) reset.hidden = !filterText && !filterWhat.size;
+  syncGroups();
 }
+const kindOf = (e) => (e.todo ? "todo" : e.raw.member ? "m" : e.raw.category ? "c" : "p");
+const GROUPS = [["m", "Propriétaires"], ["c", "Dépenses"], ["p", "Règlements de dettes"]];
 function entriesFilters(s) {
-  const count = new Map();
-  for (const e of s.entries) count.set(whatOf(e), (count.get(whatOf(e)) ?? 0) + 1);
+  const count = new Map(), kind = new Map();
+  for (const e of s.entries) {
+    count.set(whatOf(e), (count.get(whatOf(e)) ?? 0) + 1);
+    kind.set(whatOf(e), kindOf(e));
+  }
   for (const w of filterWhat) if (!count.has(w)) count.set(w, 0); // chosen in another year: can still be unticked
-  const names = [...count.keys()].sort((a, b) => (a === TODO ? -1 : b === TODO ? 1 : a.localeCompare(b, "fr")));
+  const item = (w) => `<label><input type="checkbox" data-ef="${esc(w)}" ${filterWhat.has(w) ? "checked" : ""}> ${esc(w)} <small>${count.get(w)}</small></label>`;
+  const names = [...count.keys()].sort((a, b) => a.localeCompare(b, "fr"));
+  const groups = GROUPS.map(([k, title]) => {
+    const ws = names.filter((w) => kind.get(w) === k);
+    return ws.length ? `<div class="ef-group"><label class="ef-head"><input type="checkbox" data-efg> ${title}
+      <small>${ws.reduce((t, w) => t + count.get(w), 0)}</small></label>${ws.map(item).join("")}</div>` : "";
+  });
+  const other = names.filter((w) => w !== TODO && !GROUPS.some(([k]) => kind.get(w) === k)); // chosen elsewhere, absent here
   return `<div class="filters">
     <input type="search" id="ef-text" placeholder="Rechercher (libellé, date, montant…)" value="${esc(filterText)}" aria-label="Rechercher">
     <details class="ef-what"><summary>${esc(whatLabel())}</summary><div class="ef-list">
-      ${names.map((w) => `<label><input type="checkbox" data-ef="${esc(w)}" ${filterWhat.has(w) ? "checked" : ""}> ${esc(w)} <small>${count.get(w)}</small></label>`).join("")}
+      ${count.has(TODO) ? item(TODO) : ""}${groups.join("")}${other.map(item).join("")}
     </div></details>
     <button data-ed="ef-reset" ${filterText || filterWhat.size ? "" : "hidden"}>Effacer les filtres</button>
   </div>`;
+}
+// a group's box: ticked when all its lines are, half-ticked when some are
+function syncGroups() {
+  document.querySelectorAll(".ef-group").forEach((g) => {
+    const boxes = [...g.querySelectorAll("[data-ef]")], on = boxes.filter((c) => c.checked).length;
+    const head = g.querySelector("[data-efg]");
+    head.checked = on === boxes.length;
+    head.indeterminate = on > 0 && on < boxes.length;
+  });
 }
 
 function entriesPanel(s) {
@@ -177,6 +199,7 @@ function transfersPanel(s) {
 document.addEventListener("click", (ev) => {
   const open = document.querySelector(".ef-what[open]");
   if (open && !open.contains(ev.target)) open.open = false;
+  if (ev.target.closest(".ef-what summary")) syncGroups();
 });
 $("main").addEventListener("input", (ev) => {
   if (ev.target.id !== "ef-text") return;
@@ -184,10 +207,12 @@ $("main").addEventListener("input", (ev) => {
   filterEntries();
 });
 $("main").addEventListener("change", (ev) => {
-  if (ev.target.matches("[data-ef]")) {
-    filterWhat[ev.target.checked ? "add" : "delete"](ev.target.dataset.ef);
-    filterEntries();
+  const boxes = ev.target.matches("[data-efg]") ? ev.target.closest(".ef-group").querySelectorAll("[data-ef]") : ev.target.matches("[data-ef]") ? [ev.target] : [];
+  for (const c of boxes) {
+    c.checked = ev.target.checked;
+    filterWhat[c.checked ? "add" : "delete"](c.dataset.ef);
   }
+  if (boxes.length) filterEntries();
   if (ev.target.matches("[data-f=assign]")) ev.target.nextElementSibling.hidden = ev.target.value !== "p*";
 });
 $("main").addEventListener("click", async (ev) => {
