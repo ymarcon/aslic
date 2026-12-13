@@ -2,34 +2,38 @@
 // Data comes from letters.rs (amounts already formatted in French; neg: shown in red).
 #let d = json(bytes(sys.inputs.data))
 #let doc = d.doc
+#show: page-setup
 
-#set page(paper: "a4", margin: (x: 2cm, top: 1.4cm, bottom: 1.4cm))
-#set text(font: "Libertinus Serif", size: 10pt, lang: "fr")
-
-#strong(d.assoc.name) \ #d.assoc.address.join(linebreak())
-#v(0.25cm)
-#align(right, d.place_date)
-#v(0.5cm)
-
-#align(center)[
-  #text(size: 14pt, weight: "bold", doc.title) \ #doc.subtitle
-]
+#assoc-box(d.assoc)
+#v(1.5cm)
+#align(center)[#strong(doc.title) \ #strong[EXERCICE #doc.year] \ #doc.period]
 #if doc.provisional [
-  #align(center, text(fill: rgb("#b3261e"))[*PROVISOIRE* \ #text(size: 9pt)[Situation établie avant approbation des comptes par l'assemblée générale]])
+  #align(center, text(fill: red-ink)[*PROVISOIRE* \ #text(size: 9pt)[Situation établie avant approbation des comptes par l'assemblée générale]])
 ]
-#v(0.4cm)
+#v(1.2cm)
 
-#let amount(a) = if a.neg { text(fill: rgb("#b3261e"), a.text) } else { a.text }
-#table(
-  columns: (1fr, 4.5cm),
-  stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { (bottom: 0.3pt + luma(200)) },
+#let amount(a, bold: true) = {
+  let t = n(a.text)
+  let t = if bold { strong(t) } else { t }
+  if a.neg { text(fill: red-ink, t) } else { t }
+}
+#let boxed(..rows) = table(
+  columns: (5.1cm, 5.1cm),
+  stroke: (x, y) => (left: 0.5pt, right: 0.5pt, top: if y == 0 { 0.5pt }, bottom: if y == rows.pos().len() - 1 { 0.5pt }),
   align: (x, y) => if x == 1 { right } else { left },
-  inset: (x: 5pt, y: 3pt),
-  table.header(strong("Propriétaire"), strong(doc.column)),
-  ..doc.rows.map(r => (r.name, amount(r.amount))).flatten(),
-  strong("Total"), strong(amount(doc.total)),
-  [Créditeurs], amount(doc.creditors),
-  [Débiteurs], amount(doc.debtors),
+  inset: cell,
+  ..rows.pos().flatten(),
 )
-#v(0.3cm)
-#text(size: 9pt)[Solde positif : avance du propriétaire. Solde négatif (en rouge) : montant restant dû.]
+#align(center, {
+  table(
+    columns: (5.1cm, 5.1cm), stroke: 0.5pt, align: center + horizon, inset: (x: 4pt, y: 8pt),
+    strong[Propriétaires], strong(doc.column),
+  )
+  v(0.25cm)
+  boxed(..doc.rows.map(r => (r.name, amount(r.amount))))
+  v(0.25cm)
+  boxed((strong[TOTAL], amount(doc.total)))
+  v(0.25cm)
+  table(columns: (5.1cm, 5.1cm), stroke: 0.5pt, align: (x, y) => if x == 1 { right } else { left }, inset: cell,
+    strong[Créditeurs], amount(doc.creditors), strong[Débiteurs], amount(doc.debtors))
+})

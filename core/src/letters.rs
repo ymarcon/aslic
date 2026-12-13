@@ -10,8 +10,16 @@ use serde_json::{Value, json};
 use typst::foundations::{Dict, IntoValue};
 use typst_as_lib::{TypstEngine, typst_kit_options::TypstKitFontOptions};
 
+const COMMON: &str = include_str!("../templates/common.typ");
 const TEMPLATE: &str = include_str!("../templates/letter.typ");
 const SITUATION: &str = include_str!("../templates/situation.typ");
+/// Carlito: free font with the metrics of Calibri, the font of the former spreadsheet letters (OFL, see fonts/OFL.txt).
+const FONTS: [&[u8]; 4] = [
+    include_bytes!("../fonts/Carlito-Regular.ttf"),
+    include_bytes!("../fonts/Carlito-Bold.ttf"),
+    include_bytes!("../fonts/Carlito-Italic.ttf"),
+    include_bytes!("../fonts/Carlito-BoldItalic.ttf"),
+];
 
 /// "1 062,48 €" (narrow no-break space between thousands).
 pub fn eur(x: Decimal) -> String {
@@ -147,14 +155,15 @@ pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate
     d["doc"] = json!({
         "kind": "statement",
         "title": "ARRÊTÉ DES COMPTES",
-        "subtitle": format!("Exercice {} — du 01/01/{} au 31/12/{}", y.year, y.year, y.year),
+        "year": y.year,
+        "period": format!("du 01/01/{} au 31/12/{}", y.year, y.year),
         "provisional": provisional,
         "groups_title": "Répartition des dépenses réalisées",
         "groups": groups, "total": eur(total),
         "has_share": !permille.is_zero(),
         "permille": format!("{}", permille.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero)).replace('.', ","),
         "share": eur(charge),
-        "account_title": "Rappel de votre compte",
+        "account_title": "",
         "rows": rows, "debit": eur(debit), "credit": eur(credit),
         "result_label": if balance < Decimal::ZERO { "Montant restant dû" } else { "Solde créditeur" },
         "result": eur(balance.abs()),
@@ -179,7 +188,8 @@ pub fn situation_data(assoc: &Association, y: &Year, on: NaiveDate, provisional:
         "place_date": format!("{}, le {}", lh.city, date(on)),
         "doc": {
             "title": "SITUATION DES PROPRIÉTAIRES",
-            "subtitle": format!("Exercice {} — du 01/01/{} au 31/12/{}", y.year, y.year, y.year),
+            "year": y.year,
+            "period": format!("du 01/01/{} au 31/12/{}", y.year, y.year),
             "provisional": provisional,
             "column": format!("Situation au 31/12/{}", y.year),
             "rows": rows,
@@ -206,7 +216,8 @@ pub fn render(docs: &[Value]) -> Result<Vec<Vec<u8>>> {
 
 fn render_with(template: &str, docs: &[Value]) -> Result<Vec<Vec<u8>>> {
     let engine = TypstEngine::builder()
-        .main_file(template)
+        .main_file(format!("{COMMON}\n{template}"))
+        .fonts(FONTS)
         .search_fonts_with(TypstKitFontOptions::default().include_system_fonts(false).include_embedded_fonts(true))
         .build();
     docs.iter()
