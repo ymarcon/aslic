@@ -12,7 +12,6 @@ Les comptes sont de simples fichiers dans un dossier : pas de serveur, pas de co
 - [Dépenses et budget](#depenses-et-budget)
 - [Dettes](#dettes)
 - [Opérations bancaires](#operations-bancaires)
-- [Courriers](#courriers)
 - [Évolution](#evolution)
 - [Documents](#documents)
 - [Règles de l'association](#regles-de-lassociation)
@@ -50,7 +49,7 @@ En haut :
 
 - le **sélecteur d'exercice** (2025, 2026…) ;
 - **Documents ▾** : les PDF et l'export du classeur ;
-- **Association…** : les règles de l'exercice ;
+- **Association…** : les règles de l'exercice (propriétaires, répartition, textes des courriers) ;
 - **↶ Annuler** : reprend la dernière action ;
 - **Aide** : cette page.
 
@@ -134,25 +133,6 @@ Le montant payé peut différer de l'estimation. La différence (*payé − esti
 - **Affectation ▾** : une ou plusieurs affectations, ou des groupes entiers (tous les propriétaires, toutes les dépenses…). Les groupes se déplient avec ▸.
 - Les cartes au-dessus de la liste donnent le nombre d'opérations affichées, le total des crédits, des débits et le solde.
 
-## Courriers
-
-Les informations imprimées sur les courriers de l'exercice : nom, adresse et ville de l'association, textes de l'appel de charges et de ses variantes, modalités de paiement, signature.
-
-Variables possibles dans les textes :
-
-| Variable | Remplacée par |
-|---|---|
-| `{annee}` | l'exercice (2026) |
-| `{annee_precedente}` | l'exercice précédent (2025) |
-| `{date_ag}` | la date de l'AG qui a voté le budget de l'exercice |
-
-Les variantes :
-
-- **anticipation** : utilisée tant que le budget n'est pas voté (pas de date d'AG) ;
-- **copro** (ou autre nom) : pour les propriétaires à qui ce modèle est attribué dans *Association… → Propriétaires*.
-
-**Aperçu appel** et **Aperçu arrêté** produisent le courrier du premier propriétaire, pour vérifier la mise en page.
-
 ## Évolution
 
 Des graphiques sur tous les exercices du dossier : budget et dépenses réalisées, trésorerie au 31 décembre (banque, soldes des propriétaires, dettes), dépenses réalisées par rubrique. Survoler une année affiche ses chiffres ; **Voir les chiffres** les donne en tableau. Une année marquée « \* » n'est pas clôturée : ses chiffres sont provisoires.
@@ -174,8 +154,30 @@ Les arrêtés et la situation portent la mention **PROVISOIRE** tant que les com
 
 - **Propriétaires** : identifiant, nom, adresse, modèle de courrier. Un propriétaire qui figure dans les comptes de l'exercice ne peut pas être supprimé.
 - **Répartition** : la clé de répartition (voir [Les millièmes](#les-milliemes)). Les millièmes sont recalculés pendant la saisie.
+- **Courriers** : nom, adresse et ville de l'association, textes des courriers (voir ci-dessous).
+
+Tout est enregistré ensemble avec **Enregistrer**.
 
 Les règles d'un exercice clôturé ne sont plus modifiables (le rouvrir d'abord). Une modification est refusée si elle rendait les comptes de l'exercice incohérents.
+
+### Courriers
+
+Les informations imprimées sur les courriers de l'exercice : nom, adresse et ville de l'association, textes de l'appel de charges et de ses variantes, modalités de paiement, signature.
+
+Variables possibles dans les textes :
+
+| Variable | Remplacée par |
+|---|---|
+| `{annee}` | l'exercice (2026) |
+| `{annee_precedente}` | l'exercice précédent (2025) |
+| `{date_ag}` | la date de l'AG qui a voté le budget de l'exercice |
+
+Les variantes :
+
+- **anticipation** : utilisée tant que le budget n'est pas voté (pas de date d'AG) ;
+- **copro** (ou autre nom) : pour les propriétaires à qui ce modèle est attribué dans l'onglet **Propriétaires** de cette page.
+
+**Aperçu appel** et **Aperçu arrêté** produisent le courrier du premier propriétaire, pour vérifier la mise en page (les modifications en cours sont d'abord enregistrées).
 
 ## Le cycle d'un exercice
 

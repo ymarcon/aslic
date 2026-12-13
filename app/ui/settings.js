@@ -1,5 +1,5 @@
 // Settings screen: the rules of the selected year (<year>/association.toml): owners (names,
-// addresses, letter) and share table (clé de répartition). A closed year's rules are read-only.
+// addresses, letter), share table (clé de répartition) and letter texts. A closed year's rules are read-only.
 // Works on a copy `A`; nothing is written until "Enregistrer".
 
 let A = null, info = null, known = new Set(), part = "owners", dirty = false;
@@ -29,8 +29,9 @@ function renderSettings(notice = "") {
     <nav class="tabs" role="tablist">
       <button role="tab" data-part="owners" aria-selected="${part === "owners"}">Propriétaires <span class="count">${A.members.length}</span></button>
       <button role="tab" data-part="shares" aria-selected="${part === "shares"}">Répartition</button>
+      <button role="tab" data-part="letters" aria-selected="${part === "letters"}">Courriers</button>
     </nav>
-    <section role="tabpanel">${part === "owners" ? owners() : shares()}</section>`;
+    <section role="tabpanel">${part === "owners" ? owners() : part === "shares" ? shares() : letters()}</section>`;
   if (part === "shares") previewShares();
 }
 
@@ -50,6 +51,33 @@ function owners() {
     </tbody></table>
     ${info.closed ? "" : `<p><button data-set="add-member">+ Ajouter un propriétaire</button>
     <span class="hint">Un propriétaire qui figure dans les comptes de l'exercice ne peut pas être supprimé.</span></p>`}`;
+}
+
+// --- association details and letter texts
+function letters() {
+  const ro = info.closed ? "readonly" : "";
+  const field = (path, label, rows, hint = "") => {
+    const v = path.split(".").reduce((o, k) => o?.[k], A) ?? "";
+    return `<label class="field"><span>${label}${hint ? ` <small class="hint">${hint}</small>` : ""}</span>
+      ${rows ? `<textarea data-path="${path}" rows="${rows}" ${ro}>${esc(v)}</textarea>` : `<input data-path="${path}" value="${esc(v)}" ${ro}>`}</label>`;
+  };
+  const VARIANTS = { copro: "Appel, variante « copro » (propriétaires ayant ce modèle de courrier)", anticipation: "Appel par anticipation (tant que le budget n'est pas voté)" };
+  return `<div class="budgetform">
+      <span class="hint">${info.closed ? "Exercice clôturé : textes figés." : `Textes des courriers ${info.year}. Variables possibles : ${info.placeholders.join(", ")}.`}</span>
+      <span class="spacer"></span>
+      <button data-set="preview" data-kind="call">Aperçu appel</button><button data-set="preview" data-kind="statement">Aperçu arrêté</button>
+    </div>
+    <div class="letters">
+      <fieldset><legend>Association</legend>
+        ${field("name", "Nom")}${field("address", "Adresse", 3)}${field("city", "Ville", 0, "en tête de lettre : « Ville, le 01/05/2026 »")}
+      </fieldset>
+      <fieldset><legend>Appel de charges</legend>
+        ${field("letters.call", "Texte de l'appel", 9)}
+        ${Object.keys(A.letters.variants).map((k) => field(`letters.variants.${k}`, VARIANTS[k] ?? `Variante « ${esc(k)} »`, 9)).join("")}
+        ${field("letters.payment", "Modalités de paiement", 6, "imprimées sous le montant à payer")}
+        ${field("letters.signature", "Signature", 2)}
+      </fieldset>
+    </div>`;
 }
 
 // --- share table of the year
@@ -154,6 +182,19 @@ $("main").addEventListener("click", async (e) => {
       } catch (err) {
         return renderSettings(`<div class="alert">Non enregistré :<ul>${String(err).split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`);
       }
+    case "preview":
+      // the preview uses the saved texts: save first what was typed
+      try {
+        if (dirty && !info.closed) {
+          await invoke("save_assoc", { dir, year: info.year, assoc: A });
+          dirty = false;
+          renderSettings(`<div class="alert ok">Règles ${info.year} enregistrées.</div>`);
+        }
+        await invoke("preview_letter", { dir, year: info.year, kind: b.dataset.kind });
+      } catch (err) {
+        renderSettings(`<div class="alert">Non enregistré :<ul>${String(err).split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>`);
+      }
+      return;
     case "add-member": A.members.push({ id: "", name: "", address: "" }); break;
     case "del-member": A.members.splice(i, 1); break;
     case "add-seg": t.segments.push({ id: "", label: "", length_m: "0" }); break;

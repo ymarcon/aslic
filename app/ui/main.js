@@ -101,8 +101,6 @@ async function show(notice = "") {
 
     <section id="p-entries" role="tabpanel">${entriesPanel(s)}</section>
 
-    <section id="p-letters" role="tabpanel">${letterForm(s)}</section>
-
     <section id="p-evolution" role="tabpanel"></section>`;
   selectTab(tab);
 }
@@ -113,7 +111,6 @@ const TABS = [
   ["expenses", "Dépenses", null],
   ["payables", "Dettes", (s) => s.payables.length],
   ["entries", "Opérations bancaires", (s) => s.todo ? `${s.entries.length}</span> <span class="count warn">${s.todo} à affecter` : s.entries.length],
-  ["letters", "Courriers", null],
   ["evolution", "Évolution", null],
 ];
 let tab = localStorage.getItem("tab") || "members";
@@ -137,62 +134,6 @@ function selectTab(id) {
 $("main").addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
   if (b) selectTab(b.dataset.tab);
-});
-
-// --- letters: association details and texts of this year
-let LH = null; // working copy of the year's letterhead
-
-function letterForm(s) {
-  LH = structuredClone(s.letterhead);
-  const ro = s.closed ? "readonly" : "";
-  const field = (path, label, rows, hint = "") => {
-    const v = path.split(".").reduce((o, k) => o?.[k], LH) ?? "";
-    return `<label class="field"><span>${label}${hint ? ` <small class="hint">${hint}</small>` : ""}</span>
-      ${rows ? `<textarea data-lh="${path}" rows="${rows}" ${ro}>${esc(v)}</textarea>` : `<input data-lh="${path}" value="${esc(v)}" ${ro}>`}</label>`;
-  };
-  const VARIANTS = { copro: "Appel, variante « copro » (propriétaires ayant ce modèle de courrier)", anticipation: "Appel par anticipation (tant que le budget n'est pas voté)" };
-  return `<div class="budgetform">
-      <span class="hint">${s.closed ? `Exercice clôturé : textes figés.` : `Textes utilisés pour les courriers ${s.year}. Variables possibles : ${s.placeholders.join(", ")}.`}</span>
-      <span class="spacer"></span>
-      <button data-lt="call">Aperçu appel</button><button data-lt="statement">Aperçu arrêté</button>
-      ${s.closed ? "" : `<button data-lt="save" class="primary">Enregistrer</button>`}
-    </div>
-    <div class="letters">
-      <fieldset><legend>Association</legend>
-        ${field("name", "Nom")}${field("address", "Adresse", 3)}${field("city", "Ville", 0, "en tête de lettre : « Ville, le 01/05/2026 »")}
-      </fieldset>
-      <fieldset><legend>Appel de charges</legend>
-        ${field("letters.call", "Texte de l'appel", 9)}
-        ${Object.keys(LH.letters.variants).map((k) => field(`letters.variants.${k}`, VARIANTS[k] ?? `Variante « ${esc(k)} »`, 9)).join("")}
-        ${field("letters.payment", "Modalités de paiement", 6, "imprimées sous le montant à payer")}
-        ${field("letters.signature", "Signature", 2)}
-      </fieldset>
-    </div>`;
-}
-
-$("main").addEventListener("input", (e) => {
-  const path = e.target.dataset.lh;
-  if (!path || !LH) return;
-  const keys = path.split(".");
-  keys.slice(0, -1).reduce((o, k) => o[k], LH)[keys.at(-1)] = e.target.value;
-});
-
-$("main").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-lt]");
-  if (!b) return;
-  const year = Number($("year").value);
-  try {
-    if (b.dataset.lt === "save" || !document.querySelector("[data-lh][readonly]")) {
-      await invoke("set_letterhead", { dir, year, letterhead: LH }); // previews use saved texts
-    }
-    if (b.dataset.lt === "save") return show(`<div class="alert ok">Textes des courriers ${year} enregistrés.</div>`);
-    await invoke("preview_letter", { dir, year, kind: b.dataset.lt });
-  } catch (err) {
-    const box = document.createElement("div");
-    box.className = "alert";
-    box.innerHTML = `Non enregistré :<ul>${String(err).split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
-    document.querySelector(".letters")?.before(box);
-  }
 });
 
 // --- year status and actions

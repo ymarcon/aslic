@@ -244,17 +244,6 @@ impl Folder {
         next.save(&self.path(year + 1))
     }
 
-    /// Association details and letter texts of `year` (open years only).
-    pub fn set_letterhead(&self, year: i32, lh: Letterhead) -> Result<()> {
-        let errs = lh.validate();
-        if !errs.is_empty() {
-            bail!("{}", errs.join("\n"));
-        }
-        let mut a = self.assoc(year)?;
-        a.set_letterhead(lh);
-        self.save_assoc(year, a)
-    }
-
     /// Budget (draft or voted) and date of the general assembly that voted it.
     pub fn set_budget(&self, year: i32, budget: BTreeMap<CategoryId, Money>, ag_date: Option<NaiveDate>) -> Result<()> {
         let (a, mut y) = (self.assoc(year)?, self.year(year)?);

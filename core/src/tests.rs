@@ -352,7 +352,6 @@ fn rules_are_kept_per_year() {
 
     // closed year: refused, whatever the change
     assert!(f.save_assoc(2025, a26.clone()).unwrap_err().to_string().contains("clôturé"));
-    assert!(f.set_letterhead(2025, a26.letterhead()).is_err());
 
     // a member used in the year's accounts cannot be removed; an unused one can
     let mut c = a26.clone();
@@ -386,10 +385,10 @@ fn rules_are_kept_per_year() {
     assert!(f.assoc(2027).unwrap().member("S").is_some());
 
     // letter texts: unknown placeholder, empty mandatory text
-    let mut bad = a26.letterhead();
+    let mut bad = f.assoc(2026).unwrap();
     bad.letters.call = "Appel {anne}".into();
     bad.letters.signature = " ".into();
-    let e = f.set_letterhead(2026, bad).unwrap_err().to_string();
+    let e = f.save_assoc(2026, bad).unwrap_err().to_string();
     assert!(e.contains("{anne}") && e.contains("signature"), "{e}");
 
     // rule checks
