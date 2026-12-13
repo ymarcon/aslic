@@ -1,4 +1,5 @@
-//! Data stored on disk: `association.toml` (rules, rarely changes) and one `<year>.json` per fiscal year.
+//! Data stored on disk, one folder per fiscal year: `association.toml` (who, shares, texts: the rules
+//! of that year) and `exercice.json` (the accounts). A closed year keeps both, unchanged.
 
 use anyhow::{Context, Result, bail};
 use chrono::NaiveDate;
@@ -11,16 +12,63 @@ pub type MemberId = String;
 pub type CategoryId = String;
 pub type Money = Decimal;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// The rules of one fiscal year.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Association {
     pub name: String,
     pub address: String,
     /// Used in letters: "<city>, le 13/12/2026".
     pub city: String,
-    pub share_tables: Vec<ShareTable>,
     pub members: Vec<Member>,
     pub categories: Vec<Category>,
     pub letters: Letters,
+    /// Share table (répartition) of the year.
+    pub shares: ShareTable,
+}
+
+/// Earlier format: one `association.toml` for all years, share tables with a starting year.
+/// Only read, to split it into the year folders.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Legacy {
+    pub name: String,
+    pub address: String,
+    pub city: String,
+    pub share_tables: Vec<LegacyShareTable>,
+    pub members: Vec<Member>,
+    pub categories: Vec<Category>,
+    pub letters: Letters,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct LegacyShareTable {
+    pub from_year: i32,
+    #[serde(flatten)]
+    pub table: ShareTable,
+}
+
+impl Legacy {
+    /// Rules of `year`: the table in force, and the year's own letterhead if it had one.
+    pub fn for_year(&self, year: i32, letterhead: Option<Letterhead>) -> Result<Association> {
+        let t = self
+            .share_tables
+            .iter()
+            .filter(|t| t.from_year <= year)
+            .max_by_key(|t| t.from_year)
+            .with_context(|| format!("aucune répartition applicable à l'exercice {year}"))?;
+        let mut a = Association {
+            name: self.name.clone(),
+            address: self.address.clone(),
+            city: self.city.clone(),
+            members: self.members.clone(),
+            categories: self.categories.clone(),
+            letters: self.letters.clone(),
+            shares: t.table.clone(),
+        };
+        if let Some(lh) = letterhead {
+            a.set_letterhead(lh);
+        }
+        Ok(a)
+    }
 }
 
 /// Texts of the letters. Placeholders: {annee}, {annee_precedente}, {date_ag}.
@@ -44,13 +92,12 @@ pub struct Segment {
     pub length_m: Decimal,
 }
 
-/// Share table (répartition) applying from `from_year` until the next table.
+/// Share table (répartition) of a year.
 /// The owner of a lot on 1 January is charged for the whole year: a sale during the year
-/// only shows in the next table (from the following year).
+/// only shows in the next year's table.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ShareTable {
-    pub from_year: i32,
-    /// Road segments and their lengths, as of this table.
+    /// Road segments and their lengths.
     pub segments: Vec<Segment>,
     pub lots: Vec<Lot>,
 }
@@ -65,7 +112,7 @@ pub struct Lot {
     pub segments: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Member {
     pub id: MemberId,
     pub name: String,
@@ -75,7 +122,7 @@ pub struct Member {
     pub letter: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Category {
     pub id: CategoryId,
     pub label: String,
@@ -83,8 +130,8 @@ pub struct Category {
     pub group: String,
 }
 
-/// What a year's letters are signed and headed with: association details and letter texts.
-/// Kept per year (the president, hence the address and signature, may change).
+/// What a year's letters are signed and headed with: association details and letter texts
+/// (the part of the year's rules edited in the Courriers tab).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Letterhead {
     pub name: String,
@@ -147,9 +194,6 @@ pub struct Year {
     /// (e.g. seller's credit passed to the buyer at a sale).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transfers: Vec<Transfer>,
-    /// Letter details and texts for this year; absent = those of association.toml.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub letterhead: Option<Letterhead>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -235,13 +279,19 @@ impl Association {
         toml::from_str(&s).with_context(|| path.display().to_string())
     }
 
-    /// Default letterhead (years without their own).
     pub fn letterhead(&self) -> Letterhead {
         Letterhead { name: self.name.clone(), address: self.address.clone(), city: self.city.clone(), letters: self.letters.clone() }
     }
 
+    pub fn set_letterhead(&mut self, lh: Letterhead) {
+        (self.name, self.address, self.city, self.letters) = (lh.name, lh.address, lh.city, lh.letters);
+    }
+
     /// Atomic write, like `Year::save`.
     pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
         let tmp = path.with_extension("toml.tmp");
         std::fs::write(&tmp, toml::to_string_pretty(self)?)?;
         std::fs::rename(&tmp, path)?;
@@ -268,12 +318,10 @@ impl Association {
                 errs.push(format!("« {} » : modèle de courrier « {v} » inconnu", m.id));
             }
         }
-        let mut years = std::collections::HashSet::new();
-        for t in &self.share_tables {
-            let at = format!("répartition {}", t.from_year);
-            if !years.insert(t.from_year) {
-                errs.push(format!("deux répartitions commencent en {}", t.from_year));
-            }
+        errs.extend(self.letterhead().validate());
+        {
+            let t = &self.shares;
+            let at = "répartition";
             let mut segs = std::collections::HashSet::new();
             for s in &t.segments {
                 if s.id.trim().is_empty() || !segs.insert(&s.id) {
@@ -314,21 +362,9 @@ impl Association {
         self.categories.iter().find(|c| c.id == id)
     }
 
-    /// Share table in force for `year`.
-    pub fn share_table(&self, year: i32) -> Result<&ShareTable> {
-        self.share_tables
-            .iter()
-            .filter(|t| t.from_year <= year)
-            .max_by_key(|t| t.from_year)
-            .with_context(|| format!("aucune répartition applicable à l'exercice {year}"))
-    }
 }
 
 impl Year {
-    pub fn letterhead(&self, assoc: &Association) -> Letterhead {
-        self.letterhead.clone().unwrap_or_else(|| assoc.letterhead())
-    }
-
     pub fn load(path: &Path) -> Result<Self> {
         let s = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
         serde_json::from_str(&s).with_context(|| path.display().to_string())

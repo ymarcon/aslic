@@ -105,7 +105,7 @@ pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> 
     // no AG date yet: early call on the draft budget ("anticipation" text when there is one)
     let early = y.ag_date.is_none();
     let variant = if early { Some("anticipation") } else { m.letter.as_deref() };
-    let lh = y.letterhead(assoc);
+    let lh = assoc.letterhead();
     let body = variant.and_then(|v| lh.letters.variants.get(v)).unwrap_or(&lh.letters.call);
     let (groups, total) = by_group(assoc, &y.budget);
     let (rows, debit, credit) = account(y, member, (on, format!("Appel de charges {}", y.year), call.share));
@@ -135,14 +135,14 @@ pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate
     let m = assoc.member(member).with_context(|| format!("propriétaire inconnu « {member} »"))?;
     let c = compta::close(assoc, y)?;
     // no lot this year (former owner): zero share, only the account is shown
-    let permille = compta::shares(assoc, y.year)?.get(member).copied().unwrap_or_default();
+    let permille = compta::shares(assoc)?.get(member).copied().unwrap_or_default();
     let charge = c.charges.get(member).copied().unwrap_or_default();
     let (groups, total) = by_group(assoc, &c.realized);
     let dec31 = NaiveDate::from_ymd_opt(y.year, 12, 31).unwrap();
     let (rows, debit, credit) = account(y, member, (dec31, format!("Votre quote-part exercice {}", y.year), charge));
     let balance = credit - debit;
     debug_assert_eq!(balance, c.balances.get(member).copied().unwrap_or_default());
-    let mut d = header(&y.letterhead(assoc), m, on);
+    let mut d = header(&assoc.letterhead(), m, on);
     d["doc"] = json!({
         "kind": "statement",
         "title": "ARRÊTÉ DES COMPTES",

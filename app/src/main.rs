@@ -24,13 +24,13 @@ fn open(dir: String) -> R {
     let years = f.years();
     // year to show first: the oldest one still open (else the last)
     let current = years.iter().copied().find(|&y| f.try_year(y).ok().flatten().is_some_and(|y| !y.closed));
-    Ok(json!({ "name": f.assoc.name, "years": years, "current": current.or(years.last().copied()) }))
+    Ok(json!({ "name": f.name().map_err(err)?, "years": years, "current": current.or(years.last().copied()) }))
 }
 
 #[tauri::command]
 fn summary(dir: String, year: i32) -> R {
     let f = folder(&dir)?;
-    let (a, y) = (&f.assoc, f.year(year).map_err(err)?);
+    let (a, y) = (&f.assoc(year).map_err(err)?, f.year(year).map_err(err)?);
     let errors = compta::validate(a, &y);
     if !errors.is_empty() {
         return Ok(json!({ "year": year, "errors": errors }));
@@ -133,7 +133,7 @@ fn summary(dir: String, year: i32) -> R {
         "has_next": f.try_year(year + 1).map_err(err)?.is_some(),
         "next_closed": f.try_year(year + 1).map_err(err)?.is_some_and(|n| n.closed),
         "provisional": f.provisional(year).map_err(err)?,
-        "letterhead": y.letterhead(a),
+        "letterhead": a.letterhead(),
         "placeholders": aslic_core::model::PLACEHOLDERS,
         "errors": [],
         "bank_opening": y.opening.bank,
@@ -157,7 +157,7 @@ fn import_csv(dir: String, year: i32, file: String) -> R {
     let f = folder(&dir)?;
     let mut y = f.year(year).map_err(err)?;
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{file} : {e}"))?;
-    let imp = import::parse(&text, &f.assoc, &y).map_err(err)?;
+    let imp = import::parse(&text, &f.assoc(year).map_err(err)?, &y).map_err(err)?;
     let errors: Vec<String> = imp.errors.iter().map(|(l, m)| format!("ligne {l} : {m}")).collect();
     let (added, payables) = import::merge(&mut y, imp).map_err(err)?;
     f.save(&y).map_err(err)?;
@@ -174,7 +174,7 @@ fn letters(dir: String, year: i32, kind: String) -> R {
     let out = f.year_dir(year).join(sub);
     let today = chrono::Local::now().date_naive();
     let provisional = f.provisional(year).map_err(err)?;
-    let files = letters::write_all(&f.assoc, &y, &kind, today, provisional, &out).map_err(err)?;
+    let files = letters::write_all(&f.assoc(year).map_err(err)?, &y, &kind, today, provisional, &out).map_err(err)?;
     let _ = tauri_plugin_opener::open_path(&out, None::<&str>);
     Ok(json!({ "count": files.len(), "folder": out }))
 }
@@ -255,7 +255,7 @@ fn export_xlsx(dir: String, year: i32) -> R {
     let f = folder(&dir)?;
     let y = f.year(year).map_err(err)?;
     let file = f.year_dir(year).join(format!("compta-{year}.xlsx"));
-    aslic_core::export::write_xlsx(&f.assoc, &y, f.provisional(year).map_err(err)?, &file)
+    aslic_core::export::write_xlsx(&f.assoc(year).map_err(err)?, &y, f.provisional(year).map_err(err)?, &file)
         .map_err(|e| format!("{e:#} (si le fichier est ouvert dans un tableur, le fermer puis réessayer)"))?;
     let _ = tauri_plugin_opener::open_path(&file, None::<&str>);
     Ok(json!({ "file": file }))
@@ -275,11 +275,12 @@ fn set_letterhead(dir: String, year: i32, letterhead: Value) -> R {
 fn preview_letter(dir: String, year: i32, kind: String) -> R {
     let f = folder(&dir)?;
     let y = f.year(year).map_err(err)?;
-    let member = compta::shares(&f.assoc, year).map_err(err)?.into_keys().next().ok_or("aucun propriétaire")?;
+    let a = f.assoc(year).map_err(err)?;
+    let member = compta::shares(&a).map_err(err)?.into_keys().next().ok_or("aucun propriétaire")?;
     let today = chrono::Local::now().date_naive();
     let data = match kind.as_str() {
-        "call" => letters::call_data(&f.assoc, &y, &member, today),
-        _ => letters::statement_data(&f.assoc, &y, &member, today, f.provisional(year).map_err(err)?),
+        "call" => letters::call_data(&a, &y, &member, today),
+        _ => letters::statement_data(&a, &y, &member, today, f.provisional(year).map_err(err)?),
     }
     .map_err(err)?;
     let pdf = letters::render(&[data]).map_err(err)?.remove(0);
@@ -291,27 +292,23 @@ fn preview_letter(dir: String, year: i32, kind: String) -> R {
     Ok(json!({ "file": file }))
 }
 
-/// Association rules for the settings screen, with how each share table is used.
+/// Rules of one year for the settings screen (read-only once the year is closed).
 #[tauri::command]
-fn get_assoc(dir: String) -> R {
+fn get_assoc(dir: String, year: i32) -> R {
     let f = folder(&dir)?;
-    let tables: Vec<Value> = f
-        .assoc
-        .share_tables
-        .iter()
-        .map(|t| {
-            let (years, locked) = f.table_use(t.from_year);
-            json!({ "from_year": t.from_year, "years": years, "locked": locked })
-        })
-        .collect();
-    let variants: Vec<&String> = f.assoc.letters.variants.keys().filter(|k| *k != "anticipation").collect();
-    Ok(json!({ "assoc": f.assoc, "tables": tables, "first_open_year": f.first_open_year(), "variants": variants }))
+    let (a, y) = (f.assoc(year).map_err(err)?, f.year(year).map_err(err)?);
+    let variants: Vec<&String> = a.letters.variants.keys().filter(|k| *k != "anticipation").collect();
+    // ids used in the year's accounts: they cannot be renamed or removed
+    let mut used: std::collections::BTreeSet<&str> = y.opening.members.keys().map(String::as_str).collect();
+    used.extend(y.entries.iter().filter_map(|e| e.member.as_deref()));
+    used.extend(y.transfers.iter().flat_map(|t| [t.from.as_str(), t.to.as_str()]));
+    Ok(json!({ "assoc": a, "year": year, "closed": y.closed, "variants": variants, "used": used }))
 }
 
 #[tauri::command]
-fn save_assoc(dir: String, assoc: Value) -> R {
+fn save_assoc(dir: String, year: i32, assoc: Value) -> R {
     let a = serde_json::from_value(assoc).map_err(|e| format!("données invalides : {e}"))?;
-    folder(&dir)?.save_assoc(a).map_err(err)?;
+    folder(&dir)?.save_assoc(year, a).map_err(err)?;
     Ok(json!(null))
 }
 
@@ -350,24 +347,25 @@ mod tests {
     #[test]
     fn association_round_trip_through_the_screen() {
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/asl");
-        if !std::path::Path::new(src).join("association.toml").exists() {
+        if !std::path::Path::new(src).join("2025/association.toml").exists() {
             return;
         }
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/test-app-assoc");
         let _ = std::fs::remove_dir_all(dir);
         std::fs::create_dir_all(dir).unwrap();
-        // copied in the earlier layout (2025.json at the top): opening migrates it
-        std::fs::copy(format!("{src}/association.toml"), format!("{dir}/association.toml")).unwrap();
-        std::fs::copy(format!("{src}/2025/exercice.json"), format!("{dir}/2025.json")).unwrap();
+        std::fs::create_dir_all(format!("{dir}/2025")).unwrap();
+        for f in ["2025/association.toml", "2025/exercice.json"] {
+            std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
+        }
         let before = super::summary(dir.into(), 2025).unwrap();
         // what the screen receives, edited like the screen does, sent back
-        let mut a = super::get_assoc(dir.into()).unwrap()["assoc"].clone();
+        let mut a = super::get_assoc(dir.into(), 2025).unwrap()["assoc"].clone();
         a["members"][0]["address"] = "1 rue Neuve\n00000 Ville".into();
-        a["share_tables"][0]["segments"][1]["length_m"] = "86.5".into();
-        super::save_assoc(dir.into(), a).unwrap();
+        a["shares"]["segments"][1]["length_m"] = "86.5".into();
+        super::save_assoc(dir.into(), 2025, a).unwrap();
         let after = super::summary(dir.into(), 2025).unwrap();
         assert_eq!(before["members"], after["members"], "same figures after a save");
-        let pm = super::preview_shares(super::get_assoc(dir.into()).unwrap()["assoc"]["share_tables"][0].clone()).unwrap();
+        let pm = super::preview_shares(super::get_assoc(dir.into(), 2025).unwrap()["assoc"]["shares"].clone()).unwrap();
         assert_eq!(pm.as_object().unwrap().len(), 17);
 
         // letter texts of the year, as the Courriers tab edits them
@@ -382,15 +380,16 @@ mod tests {
     #[test]
     fn bank_line_round_trip_through_the_screen() {
         let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/asl");
-        if !std::path::Path::new(src).join("association.toml").exists() {
+        if !std::path::Path::new(src).join("2025/association.toml").exists() {
             return;
         }
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/test-app-entries");
         let _ = std::fs::remove_dir_all(dir);
         std::fs::create_dir_all(dir).unwrap();
-        // copied in the earlier layout (2025.json at the top): opening migrates it
-        std::fs::copy(format!("{src}/association.toml"), format!("{dir}/association.toml")).unwrap();
-        std::fs::copy(format!("{src}/2025/exercice.json"), format!("{dir}/2025.json")).unwrap();
+        std::fs::create_dir_all(format!("{dir}/2025")).unwrap();
+        for f in ["2025/association.toml", "2025/exercice.json"] {
+            std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
+        }
         let s = super::summary(dir.into(), 2025).unwrap();
         let line = &s["entries"][0];
         let (idx, raw) = (line["idx"].as_u64().map(|i| i as usize), line["raw"].clone());

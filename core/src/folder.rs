@@ -1,9 +1,11 @@
-//! An association folder: `association.toml` + one folder per fiscal year:
-//! `<year>/exercice.json`, with that year's letters (`appels/`, `arretes/`) and exports next to it.
+//! An association folder: one folder per fiscal year, each self-contained:
+//! `<year>/association.toml` (members, share table, budget lines, texts: the rules of that year),
+//! `<year>/exercice.json` (the accounts), and the year's letters (`appels/`, `arretes/`) and exports.
 //!
 //! Invariants kept here:
 //! - years are closed in order and reopened in reverse order, so open years are always the latest ones;
-//! - a closed year is never modified;
+//! - a closed year is never modified, neither its accounts nor its rules;
+//! - a new year starts with a copy of the previous year's rules;
 //! - the opening of a year is always the closing of the previous one (refreshed on every save).
 
 use crate::compta;
@@ -15,21 +17,23 @@ use std::path::{Path, PathBuf};
 
 pub struct Folder {
     pub dir: PathBuf,
-    pub assoc: Association,
 }
 
 impl Folder {
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
-        let dir = dir.as_ref().to_path_buf();
-        let assoc = Association::load(&dir.join("association.toml"))?;
-        let f = Self { dir, assoc };
+        let f = Self { dir: dir.as_ref().to_path_buf() };
         f.migrate()?;
+        if f.years().is_empty() {
+            bail!("{} : aucun exercice (dossier <année>/ avec association.toml et exercice.json)", f.dir.display());
+        }
         Ok(f)
     }
 
-    /// Earlier layout: `<year>.json`, `courriers/<year>/…`, `exports/compta-<year>.xlsx` → `<year>/…`.
+    /// Earlier layouts: `<year>.json`, `courriers/<year>/…`, `exports/compta-<year>.xlsx` → `<year>/…`;
+    /// one `association.toml` for all years → one per year (kept as `association.toml.ancien`).
     fn migrate(&self) -> Result<()> {
-        let years: Vec<i32> = std::fs::read_dir(&self.dir)?
+        let years: Vec<i32> = std::fs::read_dir(&self.dir)
+            .with_context(|| self.dir.display().to_string())?
             .flatten()
             .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
             .filter(|y| (1900..3000).contains(y))
@@ -68,10 +72,38 @@ impl Folder {
             }
         }
         let _ = std::fs::remove_dir(&exports);
+
+        // rules: split the common file into the years (computed first, then written)
+        let common = self.dir.join("association.toml");
+        if !common.exists() {
+            return Ok(());
+        }
+        let legacy: Legacy = {
+            let s = std::fs::read_to_string(&common)?;
+            toml::from_str(&s).with_context(|| common.display().to_string())?
+        };
+        let mut todo = vec![];
+        for year in self.years_with_accounts() {
+            if self.assoc_path(year).exists() {
+                continue;
+            }
+            // a year's own letterhead (previous version) wins over the common texts
+            let mut raw: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(self.path(year))?)?;
+            let lh = match raw.as_object_mut().and_then(|o| o.remove("letterhead")) {
+                Some(v) if !v.is_null() => Some(serde_json::from_value::<Letterhead>(v)?),
+                _ => None,
+            };
+            todo.push((year, legacy.for_year(year, lh)?, raw));
+        }
+        for (year, assoc, raw) in todo {
+            assoc.save(&self.assoc_path(year))?;
+            std::fs::write(self.path(year), serde_json::to_string_pretty(&raw)? + "\n")?;
+        }
+        std::fs::rename(&common, self.dir.join("association.toml.ancien"))?;
         Ok(())
     }
 
-    pub fn years(&self) -> Vec<i32> {
+    fn years_with_accounts(&self) -> Vec<i32> {
         let mut ys: Vec<i32> = std::fs::read_dir(&self.dir)
             .into_iter()
             .flatten()
@@ -83,13 +115,33 @@ impl Folder {
         ys
     }
 
-    /// Folder of one year: its accounts, letters and exports.
+    /// Years with their accounts and their rules.
+    pub fn years(&self) -> Vec<i32> {
+        self.years_with_accounts().into_iter().filter(|&y| self.assoc_path(y).exists()).collect()
+    }
+
+    /// Folder of one year: its rules, accounts, letters and exports.
     pub fn year_dir(&self, year: i32) -> PathBuf {
         self.dir.join(year.to_string())
     }
 
     fn path(&self, year: i32) -> PathBuf {
         self.year_dir(year).join("exercice.json")
+    }
+
+    fn assoc_path(&self, year: i32) -> PathBuf {
+        self.year_dir(year).join("association.toml")
+    }
+
+    /// Rules of `year`.
+    pub fn assoc(&self, year: i32) -> Result<Association> {
+        Association::load(&self.assoc_path(year))
+    }
+
+    /// Name of the association as of the latest year.
+    pub fn name(&self) -> Result<String> {
+        let last = *self.years().last().context("aucun exercice")?;
+        Ok(self.assoc(last)?.name)
     }
 
     pub fn year(&self, year: i32) -> Result<Year> {
@@ -109,18 +161,37 @@ impl Folder {
     }
 
     /// Save an open year, then carry its closing into the following years' openings.
+    /// A member carried with a balance into a year whose rules do not know them yet is added to
+    /// those rules (without a share): they must get their statement.
     pub fn save(&self, y: &Year) -> Result<()> {
         if self.try_year(y.year)?.is_some_and(|old| old.closed) {
             bail!("l'exercice {} est clôturé : le rouvrir pour le modifier", y.year);
         }
         // compute everything before writing anything
         let mut chain = vec![y.clone()];
+        let mut rules = vec![];
+        let mut prev_assoc = self.assoc(y.year)?;
         while let Some(mut next) = self.try_year(chain.last().unwrap().year + 1)? {
             let prev = chain.last().unwrap();
-            let c = compta::close(&self.assoc, prev)
-                .with_context(|| format!("report vers {} impossible", next.year))?;
+            let c = compta::close(&prev_assoc, prev).with_context(|| format!("report vers {} impossible", next.year))?;
             next.opening = compta::opening_of(&c);
+            let mut a = self.assoc(next.year)?;
+            let missing: Vec<Member> = next
+                .opening
+                .members
+                .keys()
+                .filter(|m| a.member(m).is_none())
+                .filter_map(|m| prev_assoc.member(m).cloned())
+                .collect();
+            if !missing.is_empty() {
+                a.members.extend(missing);
+                rules.push((next.year, a.clone()));
+            }
+            prev_assoc = a;
             chain.push(next);
+        }
+        for (year, a) in &rules {
+            a.save(&self.assoc_path(*year))?;
         }
         for y in &chain {
             y.save(&self.path(y.year))?;
@@ -128,8 +199,8 @@ impl Folder {
         Ok(())
     }
 
-    /// Close `year`: checks the accounts, locks the year. Creates the next year (same budget to start
-    /// with) if it does not exist yet.
+    /// Close `year`: checks the accounts, locks the year (accounts and rules). Creates the next year
+    /// (same budget and rules to start with) if it does not exist yet.
     pub fn close_year(&self, year: i32) -> Result<()> {
         let mut y = self.year(year)?;
         if y.closed {
@@ -138,7 +209,7 @@ impl Folder {
         if self.try_year(year - 1)?.is_some_and(|p| !p.closed) {
             bail!("clôturer d'abord l'exercice {}", year - 1);
         }
-        compta::close(&self.assoc, &y)?; // refuses inconsistent accounts
+        compta::close(&self.assoc(year)?, &y)?; // refuses inconsistent accounts
         let todo = y.entries.iter().filter(|e| e.is_unassigned()).count();
         if todo > 0 {
             bail!("{todo} opération(s) bancaire(s) encore « à affecter » en {year}");
@@ -161,15 +232,15 @@ impl Folder {
         y.save(&self.path(year))
     }
 
-    /// Create year+1 (to prepare its budget), opening = current closing of `year`.
+    /// Create year+1 (to prepare its budget): copy of the rules, opening = current closing of `year`.
     pub fn create_next(&self, year: i32) -> Result<()> {
         if self.try_year(year + 1)?.is_some() {
             bail!("l'exercice {} existe déjà", year + 1);
         }
-        let y = self.year(year)?;
-        let c = compta::close(&self.assoc, &y)?;
-        let mut next = compta::next_year(&y, &c, y.budget.clone());
-        next.letterhead = Some(y.letterhead(&self.assoc)); // same texts to start with
+        let (a, y) = (self.assoc(year)?, self.year(year)?);
+        let c = compta::close(&a, &y)?;
+        let next = compta::next_year(&y, &c, y.budget.clone());
+        a.save(&self.assoc_path(year + 1))?;
         next.save(&self.path(year + 1))
     }
 
@@ -179,16 +250,16 @@ impl Folder {
         if !errs.is_empty() {
             bail!("{}", errs.join("\n"));
         }
-        let mut y = self.year(year)?;
-        y.letterhead = Some(lh);
-        self.save(&y)
+        let mut a = self.assoc(year)?;
+        a.set_letterhead(lh);
+        self.save_assoc(year, a)
     }
 
     /// Budget (draft or voted) and date of the general assembly that voted it.
     pub fn set_budget(&self, year: i32, budget: BTreeMap<CategoryId, Money>, ag_date: Option<NaiveDate>) -> Result<()> {
-        let mut y = self.year(year)?;
+        let (a, mut y) = (self.assoc(year)?, self.year(year)?);
         for c in budget.keys() {
-            if self.assoc.category(c).is_none() {
+            if a.category(c).is_none() {
                 bail!("catégorie inconnue « {c} »");
             }
         }
@@ -206,63 +277,34 @@ impl Folder {
         Ok(self.try_year(year + 1)?.is_none_or(|n| n.ag_date.is_none()))
     }
 
-    /// Replace the association rules. Refused when it would change a closed year (its share table)
-    /// or remove a member some year still refers to. Open years are recomputed.
-    pub fn save_assoc(&mut self, new: Association) -> Result<()> {
+    /// Replace the rules of an open year. Refused when the year's accounts would no longer hold
+    /// (a member or budget line they use removed…). Following years are recomputed.
+    pub fn save_assoc(&self, year: i32, new: Association) -> Result<()> {
+        let y = self.year(year)?;
+        if y.closed {
+            bail!("l'exercice {year} est clôturé : ses règles ne changent plus (le rouvrir pour les modifier)");
+        }
         let mut errs = new.validate();
-        for year in self.years() {
-            let y = self.year(year)?;
-            for m in referenced(&y) {
-                if new.member(&m).is_none() {
-                    errs.push(format!("« {m} » ne peut pas être supprimé : il figure dans l'exercice {year}"));
-                }
-            }
-            if y.closed && self.assoc.share_table(year).ok() != new.share_table(year).ok() {
-                errs.push(format!(
-                    "la répartition de l'exercice clôturé {year} ne peut pas changer : \
-                     créer une nouvelle répartition à partir du premier exercice ouvert"
-                ));
+        for m in referenced(&y) {
+            if new.member(&m).is_none() {
+                errs.push(format!("« {m} » ne peut pas être supprimé : il figure dans les comptes {year}"));
             }
         }
-        errs.dedup();
+        if errs.is_empty() {
+            errs = compta::validate(&new, &y);
+        }
         if !errs.is_empty() {
             bail!("{}", errs.join("\n"));
         }
-        let path = self.dir.join("association.toml");
-        let old = std::mem::replace(&mut self.assoc, new);
-        self.assoc.save(&path)?;
-        // shares of open years may have changed: refresh the openings that follow them
-        let refresh = match self.first_open_year() {
-            Some(y) if self.try_year(y)?.is_some() => self.year(y).and_then(|y| self.save(&y)),
-            _ => Ok(()),
-        };
-        if let Err(e) = refresh {
+        let path = self.assoc_path(year);
+        let old = self.assoc(year)?;
+        new.save(&path)?;
+        // shares may have changed: refresh the openings that follow
+        if let Err(e) = self.save(&y) {
             old.save(&path)?;
-            self.assoc = old;
-            return Err(e.context("nouvelle répartition inapplicable"));
+            return Err(e.context("nouvelles règles inapplicables"));
         }
         Ok(())
-    }
-
-    /// Oldest year still open (where a new share table may start); after the last year if all are closed.
-    pub fn first_open_year(&self) -> Option<i32> {
-        let years = self.years();
-        years
-            .iter()
-            .copied()
-            .find(|&y| self.try_year(y).ok().flatten().is_some_and(|y| !y.closed))
-            .or(years.last().map(|y| y + 1))
-    }
-
-    /// Years using the share table starting in `from_year`, and whether one of them is closed (then it is read-only).
-    pub fn table_use(&self, from_year: i32) -> (Vec<i32>, bool) {
-        let years: Vec<i32> = self
-            .years()
-            .into_iter()
-            .filter(|&y| self.assoc.share_table(y).is_ok_and(|t| t.from_year == from_year))
-            .collect();
-        let locked = years.iter().any(|&y| self.try_year(y).ok().flatten().is_some_and(|y| y.closed));
-        (years, locked)
     }
 
     /// Apply a change to an open year; refused (nothing written) if the result is inconsistent.
@@ -272,7 +314,7 @@ impl Folder {
             bail!("l'exercice {year} est clôturé : le rouvrir pour le modifier");
         }
         change(&mut y)?;
-        let errs = compta::validate(&self.assoc, &y);
+        let errs = compta::validate(&self.assoc(year)?, &y);
         if !errs.is_empty() {
             bail!("{}", errs.join("\n"));
         }

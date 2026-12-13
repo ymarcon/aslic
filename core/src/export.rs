@@ -149,7 +149,7 @@ pub fn write_xlsx(assoc: &Association, y: &Year, provisional: bool, path: &Path)
     let s = |f: fn(&compta::Call) -> Decimal| Money(calls.iter().map(f).sum());
     let col = |map: &std::collections::BTreeMap<MemberId, Decimal>| Money(calls.iter().map(|k| *map.get(&k.member).unwrap_or(&zero)).sum());
     let total = vec![
-        text("Total"), Empty, Empty, Number(compta::shares(assoc, year)?.values().sum::<Decimal>().round_dp(3)), // exact, not the sum of rounded values
+        text("Total"), Empty, Empty, Number(compta::shares(assoc)?.values().sum::<Decimal>().round_dp(3)), // exact, not the sum of rounded values
         col(&y.opening.members), col(&paid), Money(transfers.values().sum()),
         s(|k| k.share), s(|k| k.due), col(&c.charges), col(&c.balances),
     ];

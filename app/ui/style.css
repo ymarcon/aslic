@@ -61,7 +61,7 @@ td.actions button { padding: .2rem .55rem; margin-left: .2rem; }
 .warn { color: #9a5b00; font-weight: 600; }
 .tabs .count.warn { background: #ffe2b8; color: #7a4800; }
 tr.new td { background: #fafbfc; }
-table.form input:not([type=date]), table.form select { width: 100%; min-width: 0; box-sizing: border-box; }
+table.form input:not([type=date]):not([type=checkbox]), table.form select { width: 100%; min-width: 0; box-sizing: border-box; }
 table.form input.amount { width: 6.5rem; text-align: right; }
 table.form td:has(> [data-f=sign]) { white-space: nowrap; }
 table.form [data-f=sign] { width: auto; }

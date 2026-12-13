@@ -17,6 +17,8 @@ fn allocate_adds_up_to_the_cent() {
 }
 
 /// Two lots on one segment; lot 2 sold by S (seller) to B (buyer): from 2026 the table says B.
+/// Earlier format (one file, tables by starting year): folder tests start from it, so they also
+/// check the split into year folders.
 const SMALL: &str = r#"
 name = "ASL test"
 address = "1 chemin"
@@ -51,8 +53,13 @@ payment = "Virement"
 signature = "Le président"
 "#;
 
+/// Rules of one year of SMALL.
+fn small(year: i32) -> Association {
+    toml::from_str::<Legacy>(SMALL).unwrap().for_year(year, None).unwrap()
+}
+
 fn small_2026() -> (Association, Year) {
-    let a: Association = toml::from_str(SMALL).unwrap();
+    let a = small(2026);
     let y: Year = serde_json::from_value(serde_json::json!({
         "year": 2026,
         "opening": { "bank": "50", "members": { "K": "0", "S": "-30", "B": "0" } },
@@ -66,8 +73,8 @@ fn small_2026() -> (Association, Year) {
 fn sale_former_owner_and_transfer() {
     let (a, mut y) = small_2026();
     // the 2025 owner is charged for 2025, the buyer from 2026
-    assert!(shares(&a, 2025).unwrap().contains_key("S"));
-    assert!(!shares(&a, 2026).unwrap().contains_key("S"));
+    assert!(shares(&small(2025)).unwrap().contains_key("S"));
+    assert!(!shares(&a).unwrap().contains_key("S"));
 
     // former owner S still owes 30: listed, nothing to pay as a share, debt called
     let c = calls(&a, &y).unwrap();
@@ -113,7 +120,7 @@ fn amounts_and_dates_in_french() {
 
 fn data() -> Option<PathBuf> {
     let d = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/asl");
-    d.join("2025/exercice.json").exists().then_some(d)
+    d.join("2025/association.toml").exists().then_some(d)
 }
 
 fn expected(d: &std::path::Path) -> serde_json::Value {
@@ -127,8 +134,8 @@ fn money(v: &serde_json::Value) -> Decimal {
 #[test]
 fn shares_match_the_sheet() {
     let Some(d) = data() else { return };
-    let a = Association::load(&d.join("association.toml")).unwrap();
-    let s = shares(&a, 2025).unwrap();
+    let a = Association::load(&d.join("2025/association.toml")).unwrap();
+    let s = shares(&a).unwrap();
     assert_eq!(s.values().sum::<Decimal>().round_dp(9), dec!(1000));
     for (m, v) in expected(&d)["shares"].as_object().unwrap() {
         let want = Decimal::from_str(v.as_str().unwrap()).unwrap();
@@ -139,7 +146,7 @@ fn shares_match_the_sheet() {
 #[test]
 fn closing_2025_matches_the_sheet() {
     let Some(d) = data() else { return };
-    let a = Association::load(&d.join("association.toml")).unwrap();
+    let a = Association::load(&d.join("2025/association.toml")).unwrap();
     let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let exp = expected(&d);
     let c = close(&a, &y).unwrap();
@@ -158,7 +165,7 @@ fn closing_2025_matches_the_sheet() {
 #[test]
 fn call_2025_is_budget_share_minus_credit() {
     let Some(d) = data() else { return };
-    let a = Association::load(&d.join("association.toml")).unwrap();
+    let a = Association::load(&d.join("2025/association.toml")).unwrap();
     let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let calls = calls(&a, &Year { entries: vec![], ..y.clone() }).unwrap();
     for c in &calls {
@@ -172,7 +179,7 @@ fn call_2025_is_budget_share_minus_credit() {
 #[test]
 fn csv_import_rebuilds_the_year() {
     let Some(d) = data() else { return };
-    let a = Association::load(&d.join("association.toml")).unwrap();
+    let a = Association::load(&d.join("2025/association.toml")).unwrap();
     let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let mut empty = Year { entries: vec![], payables: vec![], ..y.clone() };
     let imp = import::parse(&std::fs::read_to_string(d.join("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
@@ -207,7 +214,7 @@ fn eur_in_french() {
 fn letters_match_the_sheet_and_render() {
     use crate::letters::*;
     let Some(d) = data() else { return };
-    let a = Association::load(&d.join("association.toml")).unwrap();
+    let a = Association::load(&d.join("2025/association.toml")).unwrap();
     let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let on = chrono::NaiveDate::from_ymd_opt(2025, 5, 1).unwrap();
     let exp = expected(&d);
@@ -269,7 +276,7 @@ fn year_cycle_close_reopen_and_next_budget() {
 
     // draft budget 2026: early call, provisional 2025 statements
     f.set_budget(2026, [("route".to_string(), dec!(600))].into(), None).unwrap();
-    let early = crate::letters::call_data(&f.assoc, &f.year(2026).unwrap(), "B", d("2025-12-15")).unwrap();
+    let early = crate::letters::call_data(&f.assoc(2026).unwrap(), &f.year(2026).unwrap(), "K", d("2025-12-15")).unwrap();
     assert!(early["doc"]["title"].as_str().unwrap().contains("ANTICIPATION"));
     assert!(f.provisional(2025).unwrap());
 
@@ -297,103 +304,95 @@ fn year_cycle_close_reopen_and_next_budget() {
 }
 
 #[test]
-fn association_edits_never_change_closed_years() {
+fn rules_are_kept_per_year() {
     use crate::folder::Folder;
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-assoc");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // earlier layout: common association.toml (two tables, 2025 and 2026) + 2025.json with its own letterhead
     std::fs::write(dir.join("association.toml"), SMALL).unwrap();
-    let y2025: Year = serde_json::from_value(serde_json::json!({
+    let mut lh = small(2025).letterhead();
+    lh.letters.signature = "Le président 2025".into();
+    let y2025 = serde_json::json!({
         "year": 2025, "ag_date": "2025-04-26",
         "opening": { "bank": "100", "members": { "K": "100" } },
         "entries": [{ "date": "2025-03-01", "label": "Goudron", "amount": "-100", "category": "route" }],
-    }))
-    .unwrap();
-    y2025.save(&dir.join("2025.json")).unwrap();
-    let mut f = Folder::open(&dir).unwrap();
-    f.close_year(2025).unwrap(); // creates 2026
-    assert_eq!(f.first_open_year(), Some(2026));
-    assert_eq!(f.table_use(2025), (vec![2025], true));
-    assert_eq!(f.table_use(2026), (vec![2026], false));
-
-    // names and addresses: always editable; survives a save/load round trip
-    let mut a = f.assoc.clone();
-    a.members[0].name = "Nouveau nom".into();
-    a.members[0].address = "2 rue\n74400 Ville".into();
-    f.save_assoc(a.clone()).unwrap();
-    let back = Association::load(&dir.join("association.toml")).unwrap();
-    assert_eq!(back.members[0].address, "2 rue\n74400 Ville");
-
-    // the key of an open year can change; the 2026 opening is recomputed from 2025
-    let mut b = a.clone();
-    b.share_tables[1].lots[1].dwellings = 3;
-    f.save_assoc(b.clone()).unwrap();
-    assert_eq!(f.year(2026).unwrap().opening.members["S"], dec!(-50));
-
-    // a closed year's key cannot
-    let mut c = b.clone();
-    c.share_tables[0].segments[0].length_m = dec!(200);
-    assert!(f.save_assoc(c).unwrap_err().to_string().contains("2025"));
-    let mut c = b.clone();
-    c.share_tables[1].from_year = 2025; // would replace the 2025 table
-    assert!(f.save_assoc(c).is_err());
-
-    // a member used in a year cannot be removed; an unused one can
-    let mut c = b.clone();
-    c.members.retain(|m| m.id != "K");
-    c.share_tables.iter_mut().for_each(|t| t.lots.retain(|l| l.member != "K"));
-    assert!(f.save_assoc(c).unwrap_err().to_string().contains("« K »"));
-    let mut c = b.clone();
-    c.members.push(Member { id: "N".into(), name: "Nouveau".into(), address: String::new(), letter: None });
-    f.save_assoc(c.clone()).unwrap();
-    c.members.retain(|m| m.id != "N");
-    f.save_assoc(c).unwrap();
-
-    // rule checks
-    let mut c = b.clone();
-    c.members.push(c.members[0].clone());
-    c.share_tables[1].lots[0].segments = vec!["Z".into()];
-    let errs = c.validate().join("\n");
-    assert!(errs.contains("en double") && errs.contains("« Z » inconnu"), "{errs}");
-}
-
-#[test]
-fn letterhead_is_kept_per_year() {
-    use crate::folder::Folder;
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-letterhead");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("association.toml"), SMALL).unwrap();
-    let y2025: Year = serde_json::from_value(serde_json::json!({
-        "year": 2025, "ag_date": "2025-04-26",
-        "opening": { "bank": "0", "members": {} }, "budget": { "route": "100" },
-    }))
-    .unwrap();
-    y2025.save(&dir.join("2025.json")).unwrap();
+        "letterhead": lh,
+    });
+    std::fs::write(dir.join("2025.json"), y2025.to_string()).unwrap();
     let f = Folder::open(&dir).unwrap();
+
+    // split: the 2025 rules carry the 2025 table and the year's own texts; the old file is kept aside
+    assert!(dir.join("association.toml.ancien").exists() && !dir.join("association.toml").exists());
+    let a25 = f.assoc(2025).unwrap();
+    assert_eq!(a25.shares, small(2025).shares);
+    assert_eq!(a25.letters.signature, "Le président 2025");
+    assert!(!std::fs::read_to_string(dir.join("2025/exercice.json")).unwrap().contains("letterhead"));
+    assert!(Folder::open(&dir).is_ok(), "opening again changes nothing");
+
+    // the next year starts with a copy, then lives its own life
+    f.close_year(2025).unwrap(); // creates 2026
+    assert_eq!(f.assoc(2026).unwrap(), a25);
+    let mut a26 = a25.clone();
+    a26.shares = small(2026).shares; // S sold to B
+    a26.members[0].name = "Nouveau nom".into();
+    a26.members[0].address = "2 rue\n74400 Ville".into();
+    a26.letters.signature = "La nouvelle présidente".into();
+    f.save_assoc(2026, a26.clone()).unwrap();
+    assert_eq!(f.assoc(2026).unwrap(), a26);
+    assert_eq!(f.assoc(2025).unwrap(), a25, "a closed year's rules never change");
     let on = chrono::NaiveDate::from_ymd_opt(2026, 5, 1).unwrap();
-    let sig = |y: i32| crate::letters::call_data(&f.assoc, &f.year(y).unwrap(), "K", on).unwrap()["doc"]["signature"].clone();
+    let sig = |y: i32| crate::letters::call_data(&f.assoc(y).unwrap(), &f.year(y).unwrap(), "K", on).unwrap()["doc"]["signature"].clone();
+    assert_eq!((sig(2025), sig(2026)), (serde_json::json!(["Le président 2025"]), serde_json::json!(["La nouvelle présidente"])));
 
-    // a new year starts with the previous texts, then lives its own life
-    f.create_next(2025).unwrap();
-    assert_eq!(f.year(2026).unwrap().letterhead, Some(f.assoc.letterhead()));
-    let mut lh = f.year(2026).unwrap().letterhead(&f.assoc);
-    lh.letters.signature = "La nouvelle présidente".into();
-    lh.address = "9 place du Village".into();
-    f.set_letterhead(2026, lh.clone()).unwrap();
-    assert_eq!(sig(2026), serde_json::json!(["La nouvelle présidente"]));
-    assert_eq!(sig(2025), serde_json::json!(["Le président"]));
-    let d = crate::letters::call_data(&f.assoc, &f.year(2026).unwrap(), "K", on).unwrap();
-    assert_eq!(d["assoc"]["address"], serde_json::json!(["9 place du Village"]));
+    // closed year: refused, whatever the change
+    assert!(f.save_assoc(2025, a26.clone()).unwrap_err().to_string().contains("clôturé"));
+    assert!(f.set_letterhead(2025, a26.letterhead()).is_err());
 
-    // checks: unknown placeholder, empty mandatory text, closed year
-    let mut bad = lh.clone();
+    // a member used in the year's accounts cannot be removed; an unused one can
+    let mut c = a26.clone();
+    c.members.retain(|m| m.id != "S"); // S has a balance carried into 2026
+    assert!(f.save_assoc(2026, c).unwrap_err().to_string().contains("« S »"));
+    let mut c = a26.clone();
+    c.members.push(Member { id: "N".into(), name: "Nouveau".into(), address: String::new(), letter: None });
+    f.save_assoc(2026, c.clone()).unwrap();
+    c.members.retain(|m| m.id != "N");
+    f.save_assoc(2026, c).unwrap();
+
+    // the year's key changes the following openings: 2027 created, then 2026 key edited
+    f.create_next(2026).unwrap();
+    let mut y = f.year(2026).unwrap();
+    y.entries.push(Entry { date: on, label: "Goudron".into(), amount: dec!(-100), member: None, category: Some("route".into()), settles: None, note: None });
+    f.save(&y).unwrap();
+    assert_eq!(f.year(2027).unwrap().opening.members["B"], dec!(-50));
+    let mut c = f.assoc(2026).unwrap();
+    c.shares.lots[1].dwellings = 3; // B's lot: 3 dwellings of 4 on the segment
+    f.save_assoc(2026, c).unwrap();
+    assert_eq!(f.year(2027).unwrap().opening.members["B"], dec!(-75));
+
+    // a member carried into a year whose rules do not know them is added there
+    let mut a27 = f.assoc(2027).unwrap();
+    a27.members.retain(|m| m.id != "S");
+    a27.shares = f.assoc(2026).unwrap().shares;
+    std::fs::write(dir.join("2027/association.toml"), toml::to_string(&a27).unwrap()).unwrap();
+    let mut y = f.year(2026).unwrap();
+    y.entries.push(Entry { date: on, label: "VIR S".into(), amount: dec!(10), member: Some("S".into()), category: None, settles: None, note: None });
+    f.save(&y).unwrap();
+    assert!(f.assoc(2027).unwrap().member("S").is_some());
+
+    // letter texts: unknown placeholder, empty mandatory text
+    let mut bad = a26.letterhead();
     bad.letters.call = "Appel {anne}".into();
     bad.letters.signature = " ".into();
     let e = f.set_letterhead(2026, bad).unwrap_err().to_string();
     assert!(e.contains("{anne}") && e.contains("signature"), "{e}");
-    f.close_year(2025).unwrap();
-    assert!(f.set_letterhead(2025, lh).is_err());
+
+    // rule checks
+    let mut c = a26.clone();
+    c.members.push(c.members[0].clone());
+    c.shares.lots[0].segments = vec!["Z".into()];
+    let errs = c.validate().join("\n");
+    assert!(errs.contains("en double") && errs.contains("« Z » inconnu"), "{errs}");
 }
 
 #[test]
@@ -418,7 +417,7 @@ fn xlsx_export_writes_every_sheet() {
     assert!(!out.join("bad.xlsx").exists());
 
     let Some(d) = data() else { return };
-    let a = Association::load(&d.join("association.toml")).unwrap();
+    let a = Association::load(&d.join("2025/association.toml")).unwrap();
     let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     crate::export::write_xlsx(&a, &y, true, &out.join("2025.xlsx")).unwrap();
 }

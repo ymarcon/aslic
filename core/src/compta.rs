@@ -6,12 +6,12 @@ use rust_decimal::{Decimal, RoundingStrategy};
 use chrono::{Datelike, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Millièmes per member for `year`, unrounded (they sum to exactly 1000 up to Decimal precision).
+/// Millièmes per member, unrounded (they sum to exactly 1000 up to Decimal precision).
 ///
 /// Rule: each segment's cost is split by length (segment / total length), then equally between
 /// the dwellings of the lots using that segment.
-pub fn shares(assoc: &Association, year: i32) -> Result<BTreeMap<MemberId, Decimal>> {
-    table_shares(assoc.share_table(year)?)
+pub fn shares(assoc: &Association) -> Result<BTreeMap<MemberId, Decimal>> {
+    table_shares(&assoc.shares)
 }
 
 /// Millièmes of one share table (see `shares`).
@@ -123,7 +123,7 @@ pub fn validate(assoc: &Association, y: &Year) -> Vec<String> {
             errs.push(format!("transfert « {} » : deux propriétaires différents et un montant positif", t.label));
         }
     }
-    if let Err(e) = assoc.share_table(y.year) {
+    if let Err(e) = table_shares(&assoc.shares) {
         errs.push(e.to_string());
     }
     errs
@@ -196,7 +196,7 @@ pub fn close(assoc: &Association, y: &Year) -> Result<Closing> {
     }
     let realized = realized(y);
     let total: Money = realized.values().sum();
-    let charges = allocate(total, &shares(assoc, y.year)?);
+    let charges = allocate(total, &shares(assoc)?);
     let mut balances = current_balances(y);
     for (m, v) in charges.iter() {
         *balances.entry(m.clone()).or_insert(Decimal::ZERO) -= v;
@@ -241,7 +241,6 @@ pub fn next_year(y: &Year, c: &Closing, budget: BTreeMap<CategoryId, Money>) -> 
         entries: vec![],
         payables: vec![],
         transfers: vec![],
-        letterhead: y.letterhead.clone(),
     }
 }
 
@@ -260,7 +259,7 @@ pub struct Call {
 /// Members concerned by year `y`: those with a share, plus anyone with a balance at 1 January
 /// or a movement during the year (a former owner who still owes or is owed money).
 pub fn members_of_year(assoc: &Association, y: &Year) -> Result<BTreeSet<MemberId>> {
-    let mut out: BTreeSet<MemberId> = shares(assoc, y.year)?.into_keys().collect();
+    let mut out: BTreeSet<MemberId> = shares(assoc)?.into_keys().collect();
     out.extend(y.opening.members.iter().filter(|(_, v)| !v.is_zero()).map(|(m, _)| m.clone()));
     out.extend(y.entries.iter().filter_map(|e| e.member.clone()));
     out.extend(y.transfers.iter().flat_map(|t| [t.from.clone(), t.to.clone()]));
@@ -270,7 +269,7 @@ pub fn members_of_year(assoc: &Association, y: &Year) -> Result<BTreeSet<MemberI
 /// Call for payment of year `y` (its budget), given payments and transfers recorded so far.
 /// A member without a lot this year has a zero share: only their debt is called.
 pub fn calls(assoc: &Association, y: &Year) -> Result<Vec<Call>> {
-    let mil = shares(assoc, y.year)?;
+    let mil = shares(assoc)?;
     let share = allocate(y.budget.values().sum(), &mil);
     let balances = current_balances(y);
     Ok(members_of_year(assoc, y)?
