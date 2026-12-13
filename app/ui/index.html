@@ -10,14 +10,16 @@
     <h1 id="name">Compta ASL</h1>
     <select id="year" aria-label="Exercice" hidden></select>
     <span class="spacer"></span>
-    <button id="import" hidden>Importer des opérations (CSV)…</button>
-    <button id="calls" class="doc" hidden>Appels de charges (PDF)</button>
-    <button id="statements" class="doc" hidden>Arrêtés des comptes (PDF)</button>
-    <button id="open">Ouvrir un dossier…</button>
+    <button id="import" hidden title="Importer des opérations bancaires au format Compta (CSV)">Importer (CSV)…</button>
+    <button id="calls" class="doc" hidden title="Appels de charges : un PDF par propriétaire">Appels (PDF)</button>
+    <button id="statements" class="doc" hidden title="Arrêtés des comptes : un PDF par propriétaire">Arrêtés (PDF)</button>
+    <button id="assoc" hidden title="Propriétaires, adresses et clés de répartition">Association…</button>
+    <button id="open" title="Ouvrir le dossier d'une association">Ouvrir…</button>
   </header>
   <main id="main">
     <p class="empty">Ouvrez le dossier de l'association (celui qui contient <code>association.toml</code>).</p>
   </main>
   <script src="main.js"></script>
+  <script src="settings.js"></script>
 </body>
 </html>

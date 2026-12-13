@@ -178,11 +178,43 @@ fn set_budget(dir: String, year: i32, budget: BTreeMap<String, String>, ag_date:
     Ok(json!(null))
 }
 
+/// Association rules for the settings screen, with how each share table is used.
+#[tauri::command]
+fn get_assoc(dir: String) -> R {
+    let f = folder(&dir)?;
+    let tables: Vec<Value> = f
+        .assoc
+        .share_tables
+        .iter()
+        .map(|t| {
+            let (years, locked) = f.table_use(t.from_year);
+            json!({ "from_year": t.from_year, "years": years, "locked": locked })
+        })
+        .collect();
+    let variants: Vec<&String> = f.assoc.letters.variants.keys().filter(|k| *k != "anticipation").collect();
+    Ok(json!({ "assoc": f.assoc, "tables": tables, "first_open_year": f.first_open_year(), "variants": variants }))
+}
+
+#[tauri::command]
+fn save_assoc(dir: String, assoc: Value) -> R {
+    let a = serde_json::from_value(assoc).map_err(|e| format!("données invalides : {e}"))?;
+    folder(&dir)?.save_assoc(a).map_err(err)?;
+    Ok(json!(null))
+}
+
+/// Millièmes of a share table being edited (nothing saved).
+#[tauri::command]
+fn preview_shares(table: Value) -> R {
+    let t: aslic_core::model::ShareTable = serde_json::from_value(table).map_err(|e| format!("données invalides : {e}"))?;
+    let s = compta::table_shares(&t).map_err(err)?;
+    Ok(json!(s.iter().map(|(m, v)| (m.clone(), v.round_dp(3))).collect::<BTreeMap<_, _>>()))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget])
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -200,5 +232,29 @@ mod tests {
         assert_eq!(s["members"].as_array().unwrap().len(), 17);
         assert_eq!(s["gap"], s["gap_opening"]);
         assert!(super::open(d.into()).unwrap()["years"].as_array().unwrap().contains(&2025.into()));
+    }
+
+    #[test]
+    fn association_round_trip_through_the_screen() {
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/asl");
+        if !std::path::Path::new(src).join("association.toml").exists() {
+            return;
+        }
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/test-app-assoc");
+        let _ = std::fs::remove_dir_all(dir);
+        std::fs::create_dir_all(dir).unwrap();
+        for f in ["association.toml", "2025.json"] {
+            std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
+        }
+        let before = super::summary(dir.into(), 2025).unwrap();
+        // what the screen receives, edited like the screen does, sent back
+        let mut a = super::get_assoc(dir.into()).unwrap()["assoc"].clone();
+        a["members"][0]["address"] = "1 rue Neuve\n00000 Ville".into();
+        a["share_tables"][0]["segments"][1]["length_m"] = "86.5".into();
+        super::save_assoc(dir.into(), a).unwrap();
+        let after = super::summary(dir.into(), 2025).unwrap();
+        assert_eq!(before["members"], after["members"], "same figures after a save");
+        let pm = super::preview_shares(super::get_assoc(dir.into()).unwrap()["assoc"]["share_tables"][0].clone()).unwrap();
+        assert_eq!(pm.as_object().unwrap().len(), 17);
     }
 }

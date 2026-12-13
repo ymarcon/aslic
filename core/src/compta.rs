@@ -11,10 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Rule: each segment's cost is split by length (segment / total length), then equally between
 /// the dwellings of the lots using that segment.
 pub fn shares(assoc: &Association, year: i32) -> Result<BTreeMap<MemberId, Decimal>> {
-    let table = assoc.share_table(year)?;
-    let total_len: Decimal = assoc.segments.iter().map(|s| s.length_m).sum();
+    table_shares(assoc.share_table(year)?)
+}
+
+/// Millièmes of one share table (see `shares`).
+pub fn table_shares(table: &ShareTable) -> Result<BTreeMap<MemberId, Decimal>> {
+    let total_len: Decimal = table.segments.iter().map(|s| s.length_m).sum();
     let mut out = BTreeMap::new();
-    for seg in &assoc.segments {
+    for seg in &table.segments {
         let users: Vec<&Lot> = table.lots.iter().filter(|l| l.segments.contains(&seg.id)).collect();
         let dwellings: u32 = users.iter().map(|l| l.dwellings).sum();
         if dwellings == 0 {

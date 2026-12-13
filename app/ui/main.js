@@ -20,7 +20,7 @@ async function openDir(d, keep = null, notice = "") {
     $("name").textContent = a.name;
     $("year").innerHTML = a.years.map((y) => `<option>${y}</option>`).join("");
     $("year").value = keep && a.years.includes(keep) ? keep : a.current;
-    for (const b of ["year", "import", "calls", "statements"]) $(b).hidden = false;
+    for (const b of ["year", "import", "calls", "statements", "assoc"]) $(b).hidden = false;
     await show(notice);
   } catch (e) {
     $("main").innerHTML = `<div class="alert">${esc(e)}</div>`;
@@ -28,6 +28,7 @@ async function openDir(d, keep = null, notice = "") {
 }
 
 async function show(notice = "") {
+  A = null; // leave the settings screen (settings.js)
   const s = await invoke("summary", { dir, year: Number($("year").value) }).catch((e) => ({ errors: [String(e)] }));
   if (s.errors.length) {
     $("main").innerHTML = notice + `<div class="alert">Les comptes ${s.year ?? ""} contiennent des erreurs :<ul>${s.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>`;
@@ -208,6 +209,7 @@ $("open").onclick = async () => {
   if (d) openDir(d);
 };
 $("year").onchange = () => show();
+$("assoc").onclick = () => openSettings();
 $("import").onclick = async () => {
   const file = await open({ title: "Opérations au format Compta (CSV)", filters: [{ name: "CSV", extensions: ["csv"] }] });
   if (!file) return;

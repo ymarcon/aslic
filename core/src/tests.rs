@@ -21,15 +21,13 @@ const SMALL: &str = r#"
 name = "ASL test"
 address = "1 chemin"
 city = "Ville"
-[[segments]]
-id = "A"
-label = "Chemin"
-length_m = "100"
 [[share_tables]]
 from_year = 2025
+segments = [{ id = "A", label = "Chemin", length_m = "100" }]
 lots = [{ member = "K", dwellings = 1, segments = ["A"] }, { member = "S", dwellings = 1, segments = ["A"] }]
 [[share_tables]]
 from_year = 2026
+segments = [{ id = "A", label = "Chemin", length_m = "100" }]
 lots = [{ member = "K", dwellings = 1, segments = ["A"] }, { member = "B", dwellings = 1, segments = ["A"] }]
 [[members]]
 id = "K"
@@ -291,4 +289,65 @@ fn year_cycle_close_reopen_and_next_budget() {
     f.reopen_year(2026).unwrap();
     f.reopen_year(2025).unwrap();
     assert!(!f.year(2025).unwrap().closed);
+}
+
+#[test]
+fn association_edits_never_change_closed_years() {
+    use crate::folder::Folder;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-assoc");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("association.toml"), SMALL).unwrap();
+    let y2025: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "ag_date": "2025-04-26",
+        "opening": { "bank": "100", "members": { "K": "100" } },
+        "entries": [{ "date": "2025-03-01", "label": "Goudron", "amount": "-100", "category": "route" }],
+    }))
+    .unwrap();
+    y2025.save(&dir.join("2025.json")).unwrap();
+    let mut f = Folder::open(&dir).unwrap();
+    f.close_year(2025).unwrap(); // creates 2026
+    assert_eq!(f.first_open_year(), Some(2026));
+    assert_eq!(f.table_use(2025), (vec![2025], true));
+    assert_eq!(f.table_use(2026), (vec![2026], false));
+
+    // names and addresses: always editable; survives a save/load round trip
+    let mut a = f.assoc.clone();
+    a.members[0].name = "Nouveau nom".into();
+    a.members[0].address = "2 rue\n74400 Ville".into();
+    f.save_assoc(a.clone()).unwrap();
+    let back = Association::load(&dir.join("association.toml")).unwrap();
+    assert_eq!(back.members[0].address, "2 rue\n74400 Ville");
+
+    // the key of an open year can change; the 2026 opening is recomputed from 2025
+    let mut b = a.clone();
+    b.share_tables[1].lots[1].dwellings = 3;
+    f.save_assoc(b.clone()).unwrap();
+    assert_eq!(f.year(2026).unwrap().opening.members["S"], dec!(-50));
+
+    // a closed year's key cannot
+    let mut c = b.clone();
+    c.share_tables[0].segments[0].length_m = dec!(200);
+    assert!(f.save_assoc(c).unwrap_err().to_string().contains("2025"));
+    let mut c = b.clone();
+    c.share_tables[1].from_year = 2025; // would replace the 2025 table
+    assert!(f.save_assoc(c).is_err());
+
+    // a member used in a year cannot be removed; an unused one can
+    let mut c = b.clone();
+    c.members.retain(|m| m.id != "K");
+    c.share_tables.iter_mut().for_each(|t| t.lots.retain(|l| l.member != "K"));
+    assert!(f.save_assoc(c).unwrap_err().to_string().contains("« K »"));
+    let mut c = b.clone();
+    c.members.push(Member { id: "N".into(), name: "Nouveau".into(), address: String::new(), letter: None });
+    f.save_assoc(c.clone()).unwrap();
+    c.members.retain(|m| m.id != "N");
+    f.save_assoc(c).unwrap();
+
+    // rule checks
+    let mut c = b.clone();
+    c.members.push(c.members[0].clone());
+    c.share_tables[1].lots[0].segments = vec!["Z".into()];
+    let errs = c.validate().join("\n");
+    assert!(errs.contains("en double") && errs.contains("« Z » inconnu"), "{errs}");
 }

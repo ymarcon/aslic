@@ -17,7 +17,6 @@ pub struct Association {
     pub address: String,
     /// Used in letters: "<city>, le 13/12/2026".
     pub city: String,
-    pub segments: Vec<Segment>,
     pub share_tables: Vec<ShareTable>,
     pub members: Vec<Member>,
     pub categories: Vec<Category>,
@@ -38,7 +37,7 @@ pub struct Letters {
 }
 
 /// A stretch of road the shares are computed from.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Segment {
     pub id: String,
     pub label: String,
@@ -48,13 +47,15 @@ pub struct Segment {
 /// Share table (répartition) applying from `from_year` until the next table.
 /// The owner of a lot on 1 January is charged for the whole year: a sale during the year
 /// only shows in the next table (from the following year).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ShareTable {
     pub from_year: i32,
+    /// Road segments and their lengths, as of this table.
+    pub segments: Vec<Segment>,
     pub lots: Vec<Lot>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Lot {
     pub member: MemberId,
     #[serde(default)]
@@ -177,6 +178,72 @@ impl Association {
     pub fn load(path: &Path) -> Result<Self> {
         let s = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
         toml::from_str(&s).with_context(|| path.display().to_string())
+    }
+
+    /// Atomic write, like `Year::save`.
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, toml::to_string_pretty(self)?)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Consistency of the rules themselves (not of the years using them).
+    pub fn validate(&self) -> Vec<String> {
+        let mut errs = vec![];
+        let mut ids = std::collections::HashSet::new();
+        for m in &self.members {
+            if m.id.trim().is_empty() || m.id != m.id.trim() {
+                errs.push(format!("identifiant de propriétaire vide ou entouré d'espaces « {} »", m.id));
+            }
+            if !ids.insert(&m.id) {
+                errs.push(format!("identifiant « {} » en double", m.id));
+            }
+            if m.name.trim().is_empty() {
+                errs.push(format!("« {} » : nom manquant", m.id));
+            }
+            if let Some(v) = &m.letter
+                && !self.letters.variants.contains_key(v)
+            {
+                errs.push(format!("« {} » : modèle de courrier « {v} » inconnu", m.id));
+            }
+        }
+        let mut years = std::collections::HashSet::new();
+        for t in &self.share_tables {
+            let at = format!("répartition {}", t.from_year);
+            if !years.insert(t.from_year) {
+                errs.push(format!("deux répartitions commencent en {}", t.from_year));
+            }
+            let mut segs = std::collections::HashSet::new();
+            for s in &t.segments {
+                if s.id.trim().is_empty() || !segs.insert(&s.id) {
+                    errs.push(format!("{at} : tronçon « {} » vide ou en double", s.id));
+                }
+                if s.length_m <= rust_decimal::Decimal::ZERO {
+                    errs.push(format!("{at} : longueur du tronçon « {} » à indiquer", s.label));
+                }
+                if !t.lots.iter().any(|l| l.segments.contains(&s.id)) {
+                    errs.push(format!("{at} : le tronçon « {} » n'est desservi par aucun lot", s.label));
+                }
+            }
+            for l in &t.lots {
+                if self.member(&l.member).is_none() {
+                    errs.push(format!("{at} : propriétaire « {} » inconnu", l.member));
+                }
+                if l.dwellings == 0 {
+                    errs.push(format!("{at} : lot de « {} » sans logement", l.member));
+                }
+                if l.segments.is_empty() {
+                    errs.push(format!("{at} : lot de « {} » sans tronçon", l.member));
+                }
+                for s in &l.segments {
+                    if !segs.contains(s) {
+                        errs.push(format!("{at} : lot de « {} » : tronçon « {s} » inconnu", l.member));
+                    }
+                }
+            }
+        }
+        errs
     }
 
     pub fn member(&self, id: &str) -> Option<&Member> {

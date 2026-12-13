@@ -9,7 +9,7 @@ use crate::compta;
 use crate::model::*;
 use anyhow::{Context, Result, bail};
 use chrono::NaiveDate;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 pub struct Folder {
@@ -128,4 +128,71 @@ impl Folder {
     pub fn provisional(&self, year: i32) -> Result<bool> {
         Ok(self.try_year(year + 1)?.is_none_or(|n| n.ag_date.is_none()))
     }
+
+    /// Replace the association rules. Refused when it would change a closed year (its share table)
+    /// or remove a member some year still refers to. Open years are recomputed.
+    pub fn save_assoc(&mut self, new: Association) -> Result<()> {
+        let mut errs = new.validate();
+        for year in self.years() {
+            let y = self.year(year)?;
+            for m in referenced(&y) {
+                if new.member(&m).is_none() {
+                    errs.push(format!("« {m} » ne peut pas être supprimé : il figure dans l'exercice {year}"));
+                }
+            }
+            if y.closed && self.assoc.share_table(year).ok() != new.share_table(year).ok() {
+                errs.push(format!(
+                    "la répartition de l'exercice clôturé {year} ne peut pas changer : \
+                     créer une nouvelle répartition à partir du premier exercice ouvert"
+                ));
+            }
+        }
+        errs.dedup();
+        if !errs.is_empty() {
+            bail!("{}", errs.join("\n"));
+        }
+        let path = self.dir.join("association.toml");
+        let old = std::mem::replace(&mut self.assoc, new);
+        self.assoc.save(&path)?;
+        // shares of open years may have changed: refresh the openings that follow them
+        let refresh = match self.first_open_year() {
+            Some(y) if self.try_year(y)?.is_some() => self.year(y).and_then(|y| self.save(&y)),
+            _ => Ok(()),
+        };
+        if let Err(e) = refresh {
+            old.save(&path)?;
+            self.assoc = old;
+            return Err(e.context("nouvelle répartition inapplicable"));
+        }
+        Ok(())
+    }
+
+    /// Oldest year still open (where a new share table may start); after the last year if all are closed.
+    pub fn first_open_year(&self) -> Option<i32> {
+        let years = self.years();
+        years
+            .iter()
+            .copied()
+            .find(|&y| self.try_year(y).ok().flatten().is_some_and(|y| !y.closed))
+            .or(years.last().map(|y| y + 1))
+    }
+
+    /// Years using the share table starting in `from_year`, and whether one of them is closed (then it is read-only).
+    pub fn table_use(&self, from_year: i32) -> (Vec<i32>, bool) {
+        let years: Vec<i32> = self
+            .years()
+            .into_iter()
+            .filter(|&y| self.assoc.share_table(y).is_ok_and(|t| t.from_year == from_year))
+            .collect();
+        let locked = years.iter().any(|&y| self.try_year(y).ok().flatten().is_some_and(|y| y.closed));
+        (years, locked)
+    }
+}
+
+/// Members a year file refers to.
+fn referenced(y: &Year) -> BTreeSet<MemberId> {
+    let mut out: BTreeSet<MemberId> = y.opening.members.keys().cloned().collect();
+    out.extend(y.entries.iter().filter_map(|e| e.member.clone()));
+    out.extend(y.transfers.iter().flat_map(|t| [t.from.clone(), t.to.clone()]));
+    out
 }
