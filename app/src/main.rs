@@ -62,6 +62,40 @@ fn open(dir: String) -> R {
     Ok(json!({ "name": f.name().map_err(err)?, "years": years, "current": current.or(years.last().copied()) }))
 }
 
+/// Key figures of every year, for the charts of the « Évolution » tab.
+/// Each year is read with its own rules; a year whose accounts have errors is left out.
+#[tauri::command]
+fn evolution(dir: String) -> R {
+    let f = folder(&dir)?;
+    let mut years = vec![];
+    for year in f.years() {
+        let (a, y) = (f.assoc(year).map_err(err)?, f.year(year).map_err(err)?);
+        if !compta::validate(&a, &y).is_empty() {
+            continue;
+        }
+        let c = compta::close(&a, &y).map_err(err)?;
+        let mut groups: Vec<(String, Decimal)> = vec![];
+        for k in &a.categories {
+            let v = c.realized.get(&k.id).copied().unwrap_or_default();
+            match groups.iter_mut().find(|(g, _)| *g == k.group) {
+                Some(g) => g.1 += v,
+                None => groups.push((k.group.clone(), v)),
+            }
+        }
+        years.push(json!({
+            "year": year,
+            "closed": y.closed,
+            "budget": y.budget.values().sum::<Decimal>(),
+            "realized": c.total,
+            "groups": groups.into_iter().map(|(g, v)| json!({ "label": g, "amount": v })).collect::<Vec<_>>(),
+            "bank": c.bank,
+            "balances": c.balances.values().sum::<Decimal>(),
+            "debts": c.open_payables.iter().map(|p| p.amount).sum::<Decimal>(),
+        }));
+    }
+    Ok(json!(years))
+}
+
 #[tauri::command]
 fn summary(dir: String, year: i32) -> R {
     let f = folder(&dir)?;
@@ -369,7 +403,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, situation, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx, put_entry, put_payable, put_transfer, last_action, undo])
+        .invoke_handler(tauri::generate_handler![open, summary, evolution, import_csv, letters, situation, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx, put_entry, put_payable, put_transfer, last_action, undo])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -387,6 +421,10 @@ mod tests {
         assert_eq!(s["members"].as_array().unwrap().len(), 17);
         assert_eq!(s["gap"], s["gap_opening"]);
         assert!(super::open(d.into()).unwrap()["years"].as_array().unwrap().contains(&2025.into()));
+        let e = super::evolution(d.into()).unwrap();
+        let y25 = e.as_array().unwrap().iter().find(|y| y["year"] == 2025).unwrap();
+        assert_eq!(y25["realized"], s["realized_total"]);
+        assert_eq!(y25["bank"], s["bank"]);
     }
 
     #[test]

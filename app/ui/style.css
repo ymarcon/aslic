@@ -105,3 +105,18 @@ th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
 .ef-head label { display: flex; gap: .4rem; align-items: baseline; }
 .ef-head small { margin-left: auto; font-weight: normal; }
 .ef-fold { border: none; background: none; padding: 0 .2rem; width: 1.4rem; cursor: pointer; font-size: 1em; }
+
+/* Évolution tab */
+.chart { max-width: 100%; height: auto; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+.chart .grid { stroke: #eef1f4; }
+.chart .zero { stroke: #9aa5b1; }
+.chart .tick { font-size: 11px; fill: var(--muted); }
+.chart .tick.cur { fill: var(--ink); font-weight: 600; }
+.chart path:hover { opacity: .8; }
+.legend { display: flex; gap: 1rem; margin: 0 0 .4rem; color: var(--muted); font-size: .85rem; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
+.multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: .75rem; }
+.multiples h3 { font-size: .9rem; margin: 0 0 .3rem; font-weight: 600; }
+.figures { margin: .5rem 0 0; }
+.figures summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
+.figures table { margin-top: .4rem; }

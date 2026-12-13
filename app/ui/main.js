@@ -1,5 +1,5 @@
 // commands that only read or make documents: the others change the folder and can be undone
-const READS = new Set(["open", "summary", "letters", "situation", "export_xlsx", "preview_letter", "get_assoc", "preview_shares", "last_action", "undo"]);
+const READS = new Set(["open", "summary", "letters", "situation", "export_xlsx", "preview_letter", "get_assoc", "preview_shares", "evolution", "last_action", "undo"]);
 async function invoke(cmd, args) {
   try {
     return await window.__TAURI__.core.invoke(cmd, args);
@@ -101,7 +101,9 @@ async function show(notice = "") {
 
     <section id="p-entries" role="tabpanel">${entriesPanel(s)}</section>
 
-    <section id="p-letters" role="tabpanel">${letterForm(s)}</section>`;
+    <section id="p-letters" role="tabpanel">${letterForm(s)}</section>
+
+    <section id="p-evolution" role="tabpanel"></section>`;
   selectTab(tab);
 }
 
@@ -112,6 +114,7 @@ const TABS = [
   ["payables", "Dettes", (s) => s.payables.length],
   ["entries", "Opérations bancaires", (s) => s.todo ? `${s.entries.length}</span> <span class="count warn">${s.todo} à affecter` : s.entries.length],
   ["letters", "Courriers", null],
+  ["evolution", "Évolution", null],
 ];
 let tab = localStorage.getItem("tab") || "members";
 
@@ -128,6 +131,7 @@ function selectTab(id) {
     $(`t-${t}`).setAttribute("aria-selected", t === id);
     $(`p-${t}`).hidden = t !== id;
   }
+  if (id === "evolution") evolutionPanel(Number($("year").value)); // all years: loaded when shown
 }
 
 $("main").addEventListener("click", (e) => {
