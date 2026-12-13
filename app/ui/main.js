@@ -177,7 +177,21 @@ function yearBar(s) {
   return `<div class="yearbar"><span>${status}</span><span class="spacer"></span>${b.join("")}</div>`;
 }
 
+// Dates: always shown and typed as dd/mm/yyyy (the browser's date picker follows the system
+// language, so plain text fields are used); stored as yyyy-mm-dd.
 const frDate = (iso) => iso.split("-").reverse().join("/");
+/** "5/3/2026", "05/03/26" → "2026-03-05"; "" → null; throws on anything else (31/02 included). */
+function isoDate(fr, what = "Date") {
+  const t = String(fr).trim();
+  if (!t) return null;
+  const m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/);
+  const [d, mo, y] = m ? [Number(m[1]), Number(m[2]), Number(m[3].length === 2 ? "20" + m[3] : m[3])] : [];
+  const ok = m && mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(y, mo, 0).getDate();
+  if (!ok) throw `${what} « ${t} » : à saisir au format jj/mm/aaaa.`;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+const dateInput = (attrs, iso) =>
+  `<input ${attrs} class="date" value="${iso ? frDate(iso) : ""}" placeholder="jj/mm/aaaa" inputmode="numeric" maxlength="10" size="10">`;
 
 // --- expenses: budget (editable while the year is open) and realized, with last year as reference
 function expenses(s) {
@@ -203,7 +217,7 @@ function expenses(s) {
   }
   const total = line("Total", s.categories, "total", money(s.budget_total), "*");
   const form = edit ? `<div class="budgetform">
-      <label>Budget voté en AG le <input type="date" id="ag" value="${s.ag_date ?? ""}"></label>
+      <label>Budget voté en AG le ${dateInput('id="ag"', s.ag_date)}</label>
       <span class="hint">Laisser vide tant que le budget est un projet.</span>
       <span class="spacer"></span><button id="save-budget" class="primary">Enregistrer le budget</button>
     </div>` : "";
@@ -254,7 +268,7 @@ $("main").addEventListener("click", async (e) => {
   // only the budget table: other tabs' forms (debts, transfers, bank lines) also have amount fields
   const budget = Object.fromEntries([...document.querySelectorAll("#budget input[data-cat]")].map((i) => [i.dataset.cat, i.value]));
   try {
-    await invoke("set_budget", { dir, year: Number($("year").value), budget, agDate: $("ag").value || null });
+    await invoke("set_budget", { dir, year: Number($("year").value), budget, agDate: isoDate($("ag").value, "Date d'AG") });
     show(`<div class="alert ok">Budget enregistré.</div>`);
   } catch (err) {
     // keep what was typed: show the error above the form instead of reloading

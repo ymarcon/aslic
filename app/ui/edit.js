@@ -4,8 +4,10 @@
 let Y = null; // summary currently shown
 let editing = null; // bank line being edited: null, "new" or its index in the year file
 
-const today = () => new Date().toISOString().slice(0, 10);
-const isoDate = (fr) => fr.split("/").reverse().join("-"); // dd/mm/yyyy → yyyy-mm-dd
+const today = () => { // local date, yyyy-mm-dd
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 const fixed = (n) => (Math.round(n * 100) / 100).toFixed(2);
 
 // --- bank lines
@@ -25,7 +27,7 @@ function entryForm(s, line) {
   const e = line?.raw ?? { date: today(), label: "", amount: "-0" };
   const amount = Math.abs(Number(e.amount));
   return `<tr class="editing" data-idx="${line ? line.idx : ""}">
-    <td><input type="date" data-f="date" value="${e.date}" min="${s.year}-01-01" max="${s.year}-12-31"></td>
+    <td>${dateInput('data-f="date"', e.date)}</td>
     <td><input data-f="label" value="${esc(e.label)}" placeholder="Libellé"></td>
     <td>${assignSelect(s, e)}</td>
     <td class="n"><select data-f="sign" aria-label="Sens"><option value="-1" ${Number(e.amount) <= 0 ? "selected" : ""}>Sortie</option>
@@ -54,9 +56,10 @@ function entriesPanel(s) {
 function readEntry(tr, line) {
   const f = (k) => tr.querySelector(`[data-f=${k}]`).value;
   const amount = num(f("amount"));
-  if (!f("date")) throw "Date à indiquer.";
+  const date = isoDate(f("date"));
+  if (!date) throw "Date à indiquer.";
   if (!amount) throw "Montant à indiquer.";
-  const e = { date: f("date"), label: f("label").trim(), amount: fixed(Number(f("sign")) * Math.abs(amount)) };
+  const e = { date, label: f("label").trim(), amount: fixed(Number(f("sign")) * Math.abs(amount)) };
   const [k, id] = f("assign").split(/:(.*)/);
   if (k === "m") e.member = id;
   else if (k === "c") e.category = id;
@@ -102,7 +105,7 @@ function transfersPanel(s) {
     <table class="form"><thead><tr><th>Date</th><th>Libellé</th><th>Du compte de</th><th>Au compte de</th><th class="n">Montant</th><th></th></tr></thead>
     <tbody>${s.transfers.map((t) => `<tr><td>${t.date}</td><td>${esc(t.label)}</td><td>${esc(t.from)}</td><td>${esc(t.to)}</td>
       <td class="n">${money(t.amount)}</td><td class="actions">${edit ? `<button data-ed="tr-del" data-idx="${t.idx}" title="Supprimer">✕</button>` : ""}</td></tr>`).join("")}
-    ${edit ? `<tr class="new"><td><input type="date" data-f="date" value="${today().startsWith(String(s.year)) ? today() : `${s.year}-12-31`}"></td>
+    ${edit ? `<tr class="new"><td>${dateInput('data-f="date"', today().startsWith(String(s.year)) ? today() : `${s.year}-12-31`)}</td>
       <td><input data-f="label" placeholder="Libellé"></td><td><select data-f="from">${members}</select></td><td><select data-f="to">${members}</select></td>
       <td class="n"><input class="amount" data-f="amount" placeholder="0,00"></td><td class="actions"><button data-ed="tr-add">Ajouter</button></td></tr>` : ""}
     </tbody></table>`;
@@ -139,7 +142,9 @@ $("main").addEventListener("click", async (ev) => {
       case "tr-add": {
         const f = (k) => tr.querySelector(`[data-f=${k}]`).value;
         if (!(num(f("amount")) > 0)) throw "Montant à indiquer.";
-        const t = { date: f("date"), label: f("label").trim() || "Transfert", from: f("from"), to: f("to"), amount: fixed(num(f("amount"))) };
+        const date = isoDate(f("date"));
+        if (!date) throw "Date à indiquer.";
+        const t = { date, label: f("label").trim() || "Transfert", from: f("from"), to: f("to"), amount: fixed(num(f("amount"))) };
         return call("put_transfer", { index: null, original: null, transfer: t }, "Transfert ajouté.");
       }
       case "tr-del": {
