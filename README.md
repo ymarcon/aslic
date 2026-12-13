@@ -97,3 +97,7 @@ git push origin main v0.1.1
 ```
 
 `make` met à jour la version, crée le commit et le tag. Le tag lance la construction des installateurs pour Windows, macOS et Linux ; ils sont joints à une release en brouillon, à vérifier puis publier sur GitHub.
+
+## Licence
+
+Le code est publié sous licence [MIT](LICENSE). La police Carlito embarquée dans les PDF est sous licence [SIL Open Font License 1.1](core/fonts/OFL.txt).
