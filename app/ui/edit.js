@@ -75,7 +75,7 @@ function readEntry(tr, line) {
   else if (k === "c") e.category = id;
   else if (k === "p") e.settles = id;
   else if (k === "p*") {
-    e.settles = [...tr.querySelectorAll("[data-debt]:checked")].map((c) => c.dataset.debt);
+    e.settles = [...tr.querySelectorAll(".debts:not([hidden]) [data-debt]:checked")].map((c) => c.dataset.debt);
     if (e.settles.length < 2) throw "Cocher au moins deux dettes (ou choisir la dette dans la liste).";
   }
   else if (line?.raw.note) e.note = line.raw.note; // still unassigned: keep the import note

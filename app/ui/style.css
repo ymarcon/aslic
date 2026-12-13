@@ -77,5 +77,5 @@ th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
 .suggest { margin-top: .3rem; font-size: .92em; }
 .suggest small { color: var(--muted, #667); }
 .suggest button { padding: .1rem .5rem; margin-left: .3rem; }
-.debts { margin-top: .3rem; display: grid; gap: .15rem; font-size: .92em; }
+.debts:not([hidden]) { margin-top: .3rem; display: grid; gap: .15rem; font-size: .92em; }
 .debts label { display: flex; gap: .3rem; align-items: baseline; }
