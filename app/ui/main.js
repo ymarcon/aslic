@@ -31,7 +31,7 @@ async function openDir(d, keep = null, notice = "") {
     const saved = Number(localStorage.getItem(`year:${d}`));
     $("year").value = [keep, saved].find((y) => y && a.years.includes(y)) ?? a.current;
     localStorage.setItem(`year:${d}`, $("year").value);
-    for (const b of ["year", "calls", "statements", "xlsx", "assoc", "undo"]) $(b).hidden = false;
+    for (const b of ["year", "docs", "assoc", "undo"]) $(b).hidden = false;
     await refreshUndo();
     await show(notice);
   } catch (e) {
@@ -354,6 +354,8 @@ async function letters(kind, what) {
     await show(`<div class="alert">${esc(e)}</div>`);
   }
 }
+// close the Documents menu on a choice or a click elsewhere
+document.addEventListener("click", (ev) => { if (!ev.target.closest?.("#docs summary")) $("docs").open = false; });
 $("calls").onclick = () => letters("call", "appel(s) de charges");
 $("statements").onclick = () => letters("statement", "arrêté(s) des comptes");
 

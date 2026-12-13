@@ -10,9 +10,14 @@
     <h1 id="name">Compta ASL</h1>
     <select id="year" aria-label="Exercice" hidden></select>
     <span class="spacer"></span>
-    <button id="calls" class="doc" hidden title="Appels de charges : un PDF par propriétaire">Appels (PDF)</button>
-    <button id="statements" class="doc" hidden title="Arrêtés des comptes : un PDF par propriétaire">Arrêtés (PDF)</button>
-    <button id="xlsx" hidden title="Exporter l'exercice dans un classeur (XLSX)">Exporter (XLSX)</button>
+    <details id="docs" class="menu" hidden>
+      <summary>Documents</summary>
+      <div>
+        <button id="calls" title="Appels de charges : un PDF par propriétaire">Appels de charges (PDF)</button>
+        <button id="statements" title="Arrêtés des comptes : un PDF par propriétaire">Arrêtés des comptes (PDF)</button>
+        <button id="xlsx" title="Exporter l'exercice dans un classeur (XLSX)">Exporter l'exercice (XLSX)</button>
+      </div>
+    </details>
     <button id="assoc" hidden title="Propriétaires, adresses et clés de répartition">Association…</button>
     <button id="undo" hidden disabled>↶ Annuler</button>
     <button id="open" title="Ouvrir le dossier d'une association">Ouvrir…</button>

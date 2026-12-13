@@ -4,6 +4,14 @@ body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: var(--ink); back
 header { position: sticky; top: 0; display: flex; gap: .75rem; align-items: center; padding: .75rem 1.5rem; background: #fff; border-bottom: 1px solid var(--line); }
 h1 { font-size: 1.15rem; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 header button { white-space: nowrap; }
+.menu { position: relative; }
+.menu summary { list-style: none; cursor: pointer; white-space: nowrap; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary:hover { border-color: var(--accent); }
+.menu summary::after { content: " ▾"; }
+.menu > div { position: absolute; right: 0; z-index: 20; margin-top: .25rem; display: grid; gap: .25rem; padding: .4rem;
+  background: #fff; border: 1px solid #ccd; border-radius: 6px; box-shadow: 0 4px 16px #0002; }
+.menu > div button { text-align: left; border-color: transparent; }
 h2 { font-size: 1rem; margin: 2rem 0 .5rem; }
 .spacer { flex: 1; }
 button, select { font: inherit; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
