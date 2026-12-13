@@ -11,16 +11,17 @@ const sum = (rows, k) => rows.reduce((t, r) => t + Number(r[k]), 0);
 
 let dir = localStorage.getItem("dir");
 
-async function openDir(d) {
+// keep: year to stay on (after closing, preparing next year…); otherwise the oldest open year
+async function openDir(d, keep = null, notice = "") {
   try {
     const a = await invoke("open", { dir: d });
     dir = d;
     localStorage.setItem("dir", d);
     $("name").textContent = a.name;
     $("year").innerHTML = a.years.map((y) => `<option>${y}</option>`).join("");
-    $("year").value = a.years.at(-1);
+    $("year").value = keep && a.years.includes(keep) ? keep : a.current;
     for (const b of ["year", "import", "calls", "statements"]) $(b).hidden = false;
-    await show();
+    await show(notice);
   } catch (e) {
     $("main").innerHTML = `<div class="alert">${esc(e)}</div>`;
   }
@@ -45,6 +46,7 @@ async function show(notice = "") {
       Contrôle : banque − soldes des propriétaires − dettes = ${money(s.gap)}
       ${gapMoved ? ` au lieu de ${money(s.gap_opening)} au 1er janvier : une opération manque ou est mal saisie.` : " (inchangé depuis le 1er janvier)."}
     </div>
+    ${yearBar(s)}
 
     ${tabBar(s)}
     <section id="p-members" role="tabpanel"><table>
@@ -58,12 +60,7 @@ async function show(notice = "") {
         <td class="n">${money(sum(s.members, "charge"))}</td><td class="n">${money(sum(s.members, "closing"))}</td></tr></tfoot>
     </table></section>
 
-    <section id="p-expenses" role="tabpanel"><table>
-      <thead><tr><th>Poste</th><th class="n">Budget</th><th class="n">Réalisé</th><th class="n">Écart</th></tr></thead>
-      <tbody>${groups(s.categories)}</tbody>
-      <tfoot><tr><td>Total</td><td class="n">${money(s.budget_total)}</td><td class="n">${money(s.realized_total)}</td>
-        <td class="n">${bal(Number(s.budget_total) - Number(s.realized_total))}</td></tr></tfoot>
-    </table></section>
+    <section id="p-expenses" role="tabpanel">${expenses(s)}</section>
 
     <section id="p-payables" role="tabpanel">
     ${s.payables.length ? `<table><thead><tr><th>Libellé</th><th class="n">Exercice</th><th class="n">Montant</th></tr></thead>
@@ -107,20 +104,104 @@ $("main").addEventListener("click", (e) => {
   if (b) selectTab(b.dataset.tab);
 });
 
-function groups(cats) {
-  let html = "";
-  for (const g of [...new Set(cats.map((c) => c.group))]) {
-    const rows = cats.filter((c) => c.group === g);
-    const line = (label, b, r, cls = "") =>
-      `<tr class="${cls}"><td>${esc(label)}</td><td class="n">${money(b)}</td><td class="n">${money(r)}</td><td class="n">${bal(b - r)}</td></tr>`;
-    if (rows.length === 1 && rows[0].label === g) html += line(g, Number(rows[0].budget), Number(rows[0].realized), "group");
+// --- year status and actions
+function yearBar(s) {
+  const y = s.year, b = [];
+  let status;
+  if (s.closed) {
+    status = `Exercice ${y} clôturé${s.provisional ? ", comptes pas encore approuvés en AG (arrêtés « provisoires »)" : ", comptes approuvés en AG"}.`;
+    if (!s.next_closed) b.push(`<button data-act="reopen">Rouvrir ${y}</button>`);
+  } else {
+    status = `Exercice ${y} en cours${s.ag_date ? `, budget voté en AG le ${frDate(s.ag_date)}` : ", budget non voté (projet) : les appels sont envoyés par anticipation"}.`;
+    if (s.prev_closed) b.push(`<button data-act="close">Clôturer ${y}…</button>`);
+    else status += ` Clôturez d'abord ${y - 1}.`;
+  }
+  if (!s.has_next && s.prev_closed) b.push(`<button data-act="next">Préparer l'exercice ${y + 1}</button>`);
+  return `<div class="yearbar"><span>${status}</span><span class="spacer"></span>${b.join("")}</div>`;
+}
+
+const frDate = (iso) => iso.split("-").reverse().join("/");
+
+// --- expenses: budget (editable while the year is open) and realized, with last year as reference
+function expenses(s) {
+  const edit = !s.closed, prev = s.has_prev, y = s.year;
+  const head = `<tr><th>Poste</th>${prev ? `<th class="n ref">Budget ${y - 1}</th><th class="n ref">Réalisé ${y - 1}</th>` : ""}
+    <th class="n">Budget ${y}</th><th class="n">Réalisé ${y}</th><th class="n">Écart</th></tr>`;
+  const cell = (c) => edit
+    ? `<input class="amount" data-cat="${c.id}" data-group="${esc(c.group)}" value="${Number(c.budget) ? Number(c.budget).toFixed(2).replace(".", ",") : ""}" placeholder="0" aria-label="Budget ${esc(c.label)}">`
+    : money(c.budget);
+  // sumKey: group whose budget subtotal is refreshed live ("*" = all), none for plain lines
+  const line = (label, cs, cls, budgetCell, sumKey) =>
+    `<tr class="${cls}" ${sumKey ? `data-sum="${esc(sumKey)}"` : ""}><td>${esc(label)}</td>
+      ${prev ? `<td class="n ref">${money(sum(cs, "prev_budget"))}</td><td class="n ref">${money(sum(cs, "prev_realized"))}</td>` : ""}
+      <td class="n b">${budgetCell}</td><td class="n">${money(sum(cs, "realized"))}</td><td class="n d">${bal(sum(cs, "budget") - sum(cs, "realized"))}</td></tr>`;
+  let rows = "";
+  for (const g of [...new Set(s.categories.map((c) => c.group))]) {
+    const cs = s.categories.filter((c) => c.group === g);
+    if (cs.length === 1 && cs[0].label === g) rows += line(g, cs, "", cell(cs[0]));
     else {
-      html += line(g, sum(rows, "budget"), sum(rows, "realized"), "group");
-      for (const c of rows) html += line("    " + c.label, Number(c.budget), Number(c.realized));
+      rows += line(g, cs, "group", money(sum(cs, "budget")), g);
+      for (const c of cs) rows += line("    " + c.label, [c], "", cell(c));
     }
   }
-  return html;
+  const total = line("Total", s.categories, "total", money(s.budget_total), "*");
+  const form = edit ? `<div class="budgetform">
+      <label>Budget voté en AG le <input type="date" id="ag" value="${s.ag_date ?? ""}"></label>
+      <span class="hint">Laisser vide tant que le budget est un projet.</span>
+      <span class="spacer"></span><button id="save-budget" class="primary">Enregistrer le budget</button>
+    </div>` : "";
+  return form + `<table id="budget"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${total}</tfoot></table>`;
 }
+
+const num = (v) => Number(String(v).replace(/[\s\u202f€]/g, "").replace(",", ".")) || 0;
+
+// live subtotals while typing
+$("main").addEventListener("input", (e) => {
+  if (!e.target.matches("input.amount")) return;
+  const inputs = [...document.querySelectorAll("input.amount")];
+  const total = (sel) => inputs.filter(sel).reduce((t, i) => t + num(i.value), 0);
+  for (const tr of document.querySelectorAll("#budget tr[data-sum]")) {
+    const g = tr.dataset.sum;
+    tr.querySelector(".b").textContent = money(total((i) => g === "*" || i.dataset.group === g));
+  }
+});
+
+async function act(name) {
+  const y = Number($("year").value);
+  const { ask } = window.__TAURI__.dialog;
+  try {
+    if (name === "close") {
+      if (!(await ask(`Clôturer l'exercice ${y} ?\n\nLes opérations de ${y} ne pourront plus être modifiées (sauf en rouvrant l'exercice). Les soldes seront reportés sur ${y + 1}.`, { title: "Clôture", kind: "warning" }))) return;
+      await invoke("close_year", { dir, year: y });
+      return openDir(dir, y, `<div class="alert ok">Exercice ${y} clôturé, soldes reportés sur ${y + 1}.</div>`);
+    }
+    if (name === "reopen") {
+      if (!(await ask(`Rouvrir l'exercice ${y} pour le corriger ?`, { title: "Réouverture" }))) return;
+      await invoke("reopen_year", { dir, year: y });
+      return openDir(dir, y, `<div class="alert ok">Exercice ${y} rouvert.</div>`);
+    }
+    if (name === "next") {
+      await invoke("create_next", { dir, year: y });
+      selectTab("expenses");
+      return openDir(dir, y + 1, `<div class="alert ok">Exercice ${y + 1} créé : saisissez son budget. Ses soldes d'ouverture suivront ${y} jusqu'à sa clôture.</div>`);
+    }
+  } catch (e) {
+    show(`<div class="alert">${esc(e)}</div>`);
+  }
+}
+
+$("main").addEventListener("click", async (e) => {
+  const a = e.target.closest("[data-act]");
+  if (a) return act(a.dataset.act);
+  if (e.target.id !== "save-budget") return;
+  const budget = Object.fromEntries([...document.querySelectorAll("input.amount")].map((i) => [i.dataset.cat, i.value]));
+  try {
+    await invoke("set_budget", { dir, year: Number($("year").value), budget, agDate: $("ag").value || null });
+    show(`<div class="alert ok">Budget enregistré.</div>`);
+  } catch (err) {
+    show(`<div class="alert">${esc(err)}</div>`);
+  }
+});
 
 $("open").onclick = async () => {
   const d = await open({ directory: true, title: "Dossier de l'association" });

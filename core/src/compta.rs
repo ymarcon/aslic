@@ -196,17 +196,23 @@ pub fn close(assoc: &Association, y: &Year) -> Result<Closing> {
     })
 }
 
-/// Opening of the following year, from a closing.
+/// Opening of the following year: bank, member balances and debts at the end of this one.
+pub fn opening_of(c: &Closing) -> Opening {
+    Opening {
+        bank: c.bank,
+        // members with nothing left are not carried over
+        members: c.balances.iter().filter(|(_, v)| !v.is_zero()).map(|(m, v)| (m.clone(), *v)).collect(),
+        payables: c.open_payables.clone(),
+    }
+}
+
+/// The following year, from a closing, with a starting budget.
 pub fn next_year(y: &Year, c: &Closing, budget: BTreeMap<CategoryId, Money>) -> Year {
     Year {
         year: y.year + 1,
         closed: false,
         ag_date: None,
-        opening: Opening {
-            bank: c.bank,
-            members: c.balances.clone(),
-            payables: c.open_payables.clone(),
-        },
+        opening: opening_of(c),
         budget,
         entries: vec![],
         payables: vec![],

@@ -102,20 +102,20 @@ pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> 
     let m = assoc.member(member).with_context(|| format!("propriétaire inconnu « {member} »"))?;
     let calls = compta::calls(assoc, y)?;
     let call = calls.iter().find(|c| c.member == member).with_context(|| format!("{member} n'est pas concerné par l'exercice {}", y.year))?;
-    let body = match m.letter.as_ref().and_then(|v| assoc.letters.variants.get(v)) {
-        Some(text) => text,
-        None => &assoc.letters.call,
-    };
+    // no AG date yet: early call on the draft budget ("anticipation" text when there is one)
+    let early = y.ag_date.is_none();
+    let variant = if early { Some("anticipation") } else { m.letter.as_deref() };
+    let body = variant.and_then(|v| assoc.letters.variants.get(v)).unwrap_or(&assoc.letters.call);
     let (groups, total) = by_group(assoc, &y.budget);
     let (rows, debit, credit) = account(y, member, (on, format!("Appel de charges {}", y.year), call.share));
     let mut d = header(assoc, m, on);
     let rest = credit - debit;
     d["doc"] = json!({
         "kind": "call",
-        "title": format!("APPEL DE CHARGES {}", y.year),
+        "title": if early { format!("APPEL DE CHARGES {} (PAR ANTICIPATION)", y.year) } else { format!("APPEL DE CHARGES {}", y.year) },
         "body": fill(body, y)?,
         "signature": lines(&assoc.letters.signature),
-        "groups_title": "Répartition des charges (budget voté)",
+        "groups_title": if early { "Répartition des charges (projet de budget)" } else { "Répartition des charges (budget voté)" },
         "groups": groups, "total": eur(total),
         "has_share": !call.permille.is_zero(),
         "permille": format!("{}", call.permille).replace('.', ","), "share": eur(call.share),
@@ -129,7 +129,8 @@ pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> 
 }
 
 /// Data for the account statement of `member` at the end of year `y`.
-pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> Result<Value> {
+/// `provisional`: the accounts are not yet approved by the general assembly.
+pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate, provisional: bool) -> Result<Value> {
     let m = assoc.member(member).with_context(|| format!("propriétaire inconnu « {member} »"))?;
     let c = compta::close(assoc, y)?;
     // no lot this year (former owner): zero share, only the account is shown
@@ -145,7 +146,7 @@ pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate
         "kind": "statement",
         "title": "ARRÊTÉ DES COMPTES",
         "subtitle": format!("Exercice {} — du 01/01/{} au 31/12/{}", y.year, y.year, y.year),
-        "provisional": !y.closed,
+        "provisional": provisional,
         "groups_title": "Répartition des dépenses réalisées",
         "groups": groups, "total": eur(total),
         "has_share": !permille.is_zero(),
@@ -180,7 +181,14 @@ pub fn render(docs: &[Value]) -> Result<Vec<Vec<u8>>> {
 
 /// One letter per member concerned by the year (share or balance), written to `out/<appel|arrete>-<annee>-<id>.pdf`.
 /// Kind: "call" or "statement". Returns the files written.
-pub fn write_all(assoc: &Association, y: &Year, kind: &str, on: NaiveDate, out: &std::path::Path) -> Result<Vec<std::path::PathBuf>> {
+pub fn write_all(
+    assoc: &Association,
+    y: &Year,
+    kind: &str,
+    on: NaiveDate,
+    provisional: bool,
+    out: &std::path::Path,
+) -> Result<Vec<std::path::PathBuf>> {
     let members: Vec<String> = compta::members_of_year(assoc, y)?.into_iter().collect();
     let prefix = match kind {
         "call" => "appel",
@@ -189,7 +197,7 @@ pub fn write_all(assoc: &Association, y: &Year, kind: &str, on: NaiveDate, out: 
     };
     let docs = members
         .iter()
-        .map(|m| if kind == "call" { call_data(assoc, y, m, on) } else { statement_data(assoc, y, m, on) })
+        .map(|m| if kind == "call" { call_data(assoc, y, m, on) } else { statement_data(assoc, y, m, on, provisional) })
         .collect::<Result<Vec<_>>>()?;
     std::fs::create_dir_all(out)?;
     let mut files = vec![];

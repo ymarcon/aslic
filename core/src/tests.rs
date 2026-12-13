@@ -93,7 +93,7 @@ fn sale_former_owner_and_transfer() {
     assert_eq!(cl.gap(), gap, "a transfer never moves money in the bank");
     // S still gets a statement for 2026 (the transfer is on it)
     assert!(members_of_year(&a, &y).unwrap().contains("S"));
-    let st = crate::letters::statement_data(&a, &y, "S", y.transfers[0].date).unwrap();
+    let st = crate::letters::statement_data(&a, &y, "S", y.transfers[0].date, true).unwrap();
     assert_eq!(st["doc"]["has_share"], false);
     assert_eq!(st["doc"]["rows"].as_array().unwrap().len(), 2, "opening + transfer, no zero charge line");
 
@@ -217,21 +217,78 @@ fn letters_match_the_sheet_and_render() {
 
     // statement: final line = sheet balance (± 1 cent)
     for m in &a.members {
-        let s = statement_data(&a, &y, &m.id, on).unwrap();
+        let s = statement_data(&a, &y, &m.id, on, true).unwrap();
         let shown = s["doc"]["result"].as_str().unwrap().replace(['\u{202F}', '\u{A0}', '€'], "").replace(',', ".");
         let want = money(&exp["balances"][&m.id]).abs();
         assert!((Decimal::from_str(&shown).unwrap() - want).abs() <= dec!(0.01), "{}: {shown} vs {want}", m.id);
     }
 
     // render one of each, kept in target/ for a visual check
-    let pdfs = render(&[docs[0].clone(), statement_data(&a, &y, &a.members[0].id, on).unwrap()]).unwrap();
+    let pdfs = render(&[docs[0].clone(), statement_data(&a, &y, &a.members[0].id, on, true).unwrap()]).unwrap();
     let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/letters-sample");
     std::fs::create_dir_all(&out).unwrap();
     for (i, pdf) in pdfs.iter().enumerate() {
         assert!(pdf.starts_with(b"%PDF"));
         std::fs::write(out.join(format!("{i}.pdf")), pdf).unwrap();
     }
-    let files = write_all(&a, &y, "statement", on, &out).unwrap();
+    let files = write_all(&a, &y, "statement", on, true, &out).unwrap();
     assert_eq!(files.len(), a.members.len());
-    assert!(write_all(&a, &y, "autre", on, &out).is_err());
+    assert!(write_all(&a, &y, "autre", on, true, &out).is_err());
+}
+
+#[test]
+fn year_cycle_close_reopen_and_next_budget() {
+    use crate::folder::Folder;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-folder");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("association.toml"), SMALL).unwrap();
+    let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let y2025: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "ag_date": "2025-04-26",
+        "opening": { "bank": "100", "members": { "K": "100" } },
+        "budget": { "route": "1000" },
+        "entries": [{ "date": "2025-03-01", "label": "VIR K", "amount": "400", "member": "K" }],
+    }))
+    .unwrap();
+    y2025.save(&dir.join("2025.json")).unwrap();
+    let f = Folder::open(&dir).unwrap();
+
+    // prepare 2026 before closing 2025: opening follows 2025
+    f.create_next(2025).unwrap();
+    assert_eq!(f.years(), vec![2025, 2026]);
+    assert_eq!(f.year(2026).unwrap().opening.bank, dec!(500));
+    let mut y = f.year(2025).unwrap();
+    y.entries.push(Entry { date: d("2025-06-01"), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: None });
+    f.save(&y).unwrap();
+    let o = f.year(2026).unwrap().opening;
+    assert_eq!((o.bank, o.members["K"], o.members["S"]), (dec!(300), dec!(400), dec!(-100)), "2026 opening refreshed");
+
+    // draft budget 2026: early call, provisional 2025 statements
+    f.set_budget(2026, [("route".to_string(), dec!(600))].into(), None).unwrap();
+    let early = crate::letters::call_data(&f.assoc, &f.year(2026).unwrap(), "B", d("2025-12-15")).unwrap();
+    assert!(early["doc"]["title"].as_str().unwrap().contains("ANTICIPATION"));
+    assert!(f.provisional(2025).unwrap());
+
+    // closing order
+    assert!(f.close_year(2026).unwrap_err().to_string().contains("2025"));
+    f.close_year(2025).unwrap();
+    assert!(f.year(2025).unwrap().closed);
+    assert!(f.save(&f.year(2025).unwrap()).is_err(), "closed year is locked");
+    assert!(f.set_budget(2025, BTreeMap::new(), None).is_err());
+
+    // AG of 2026 votes the budget and approves 2025
+    f.set_budget(2026, [("route".to_string(), dec!(800)), ("route".to_string(), dec!(0))].into(), Some(d("2026-04-25"))).unwrap();
+    assert!(f.year(2026).unwrap().budget.is_empty(), "zero lines dropped");
+    f.set_budget(2026, [("route".to_string(), dec!(800))].into(), Some(d("2026-04-25"))).unwrap();
+    assert!(!f.provisional(2025).unwrap());
+    assert!(f.set_budget(2026, [("route".to_string(), dec!(-1))].into(), None).is_err());
+
+    // reopen in reverse order; closing creates the next year
+    f.close_year(2026).unwrap();
+    assert_eq!(f.years(), vec![2025, 2026, 2027]);
+    assert!(f.reopen_year(2025).is_err());
+    f.reopen_year(2026).unwrap();
+    f.reopen_year(2025).unwrap();
+    assert!(!f.year(2025).unwrap().closed);
 }

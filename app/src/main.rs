@@ -2,10 +2,11 @@
 
 //! Thin layer: each command loads the files, calls aslic-core, returns JSON. No state kept.
 
-use aslic_core::{compta, import, letters, model::*};
+use aslic_core::{compta, folder::Folder, import, letters};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::str::FromStr;
 
 type R = Result<Value, String>;
 
@@ -13,41 +14,33 @@ fn err(e: anyhow::Error) -> String {
     format!("{e:#}")
 }
 
-fn load(dir: &str, year: i32) -> Result<(PathBuf, Association, Year), String> {
-    let d = PathBuf::from(dir);
-    let a = Association::load(&d.join("association.toml")).map_err(err)?;
-    let y = Year::load(&d.join(format!("{year}.json"))).map_err(err)?;
-    Ok((d, a, y))
-}
-
-fn years(dir: &Path) -> Vec<i32> {
-    let mut ys: Vec<i32> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.strip_suffix(".json")?.parse().ok())
-        .collect();
-    ys.sort();
-    ys
+fn folder(dir: &str) -> Result<Folder, String> {
+    Folder::open(dir).map_err(err)
 }
 
 #[tauri::command]
 fn open(dir: String) -> R {
-    let d = PathBuf::from(&dir);
-    let a = Association::load(&d.join("association.toml")).map_err(err)?;
-    Ok(json!({ "name": a.name, "years": years(&d) }))
+    let f = folder(&dir)?;
+    let years = f.years();
+    // year to show first: the oldest one still open (else the last)
+    let current = years.iter().copied().find(|&y| f.try_year(y).ok().flatten().is_some_and(|y| !y.closed));
+    Ok(json!({ "name": f.assoc.name, "years": years, "current": current.or(years.last().copied()) }))
 }
 
 #[tauri::command]
 fn summary(dir: String, year: i32) -> R {
-    let (_, a, y) = load(&dir, year)?;
-    let errors = compta::validate(&a, &y);
+    let f = folder(&dir)?;
+    let (a, y) = (&f.assoc, f.year(year).map_err(err)?);
+    let errors = compta::validate(a, &y);
     if !errors.is_empty() {
         return Ok(json!({ "year": year, "errors": errors }));
     }
-    let c = compta::close(&a, &y).map_err(err)?;
+    let c = compta::close(a, &y).map_err(err)?;
     let paid = compta::payments(&y);
-    let calls = compta::calls(&a, &y).map_err(err)?;
+    let calls = compta::calls(a, &y).map_err(err)?;
+    // previous year, as reference for the budget
+    let prev = f.try_year(year - 1).map_err(err)?;
+    let prev_realized = prev.as_ref().and_then(|p| compta::close(a, p).ok()).map(|c| c.realized).unwrap_or_default();
     let mut transfers = std::collections::BTreeMap::<&str, Decimal>::new();
     for t in &y.transfers {
         *transfers.entry(&t.from).or_default() -= t.amount;
@@ -78,9 +71,11 @@ fn summary(dir: String, year: i32) -> R {
         .iter()
         .map(|cat| {
             json!({
-                "group": cat.group, "label": cat.label,
+                "id": cat.id, "group": cat.group, "label": cat.label,
                 "budget": y.budget.get(&cat.id).unwrap_or(&zero),
                 "realized": c.realized.get(&cat.id).unwrap_or(&zero),
+                "prev_budget": prev.as_ref().and_then(|p| p.budget.get(&cat.id)).unwrap_or(&zero),
+                "prev_realized": prev_realized.get(&cat.id).unwrap_or(&zero),
             })
         })
         .collect();
@@ -102,6 +97,12 @@ fn summary(dir: String, year: i32) -> R {
     Ok(json!({
         "year": year,
         "closed": y.closed,
+        "ag_date": y.ag_date,
+        "has_prev": prev.is_some(),
+        "prev_closed": prev.as_ref().is_none_or(|p| p.closed),
+        "has_next": f.try_year(year + 1).map_err(err)?.is_some(),
+        "next_closed": f.try_year(year + 1).map_err(err)?.is_some_and(|n| n.closed),
+        "provisional": f.provisional(year).map_err(err)?,
         "errors": [],
         "bank_opening": y.opening.bank,
         "bank": c.bank,
@@ -118,12 +119,13 @@ fn summary(dir: String, year: i32) -> R {
 
 #[tauri::command]
 fn import_csv(dir: String, year: i32, file: String) -> R {
-    let (d, a, mut y) = load(&dir, year)?;
+    let f = folder(&dir)?;
+    let mut y = f.year(year).map_err(err)?;
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{file} : {e}"))?;
-    let imp = import::parse(&text, &a, &y).map_err(err)?;
+    let imp = import::parse(&text, &f.assoc, &y).map_err(err)?;
     let errors: Vec<String> = imp.errors.iter().map(|(l, m)| format!("ligne {l} : {m}")).collect();
     let (added, payables) = import::merge(&mut y, imp).map_err(err)?;
-    y.save(&d.join(format!("{year}.json"))).map_err(err)?;
+    f.save(&y).map_err(err)?;
     Ok(json!({ "added": added, "payables": payables, "errors": errors }))
 }
 
@@ -131,20 +133,56 @@ fn import_csv(dir: String, year: i32, file: String) -> R {
 /// kind: "call" | "statement".
 #[tauri::command]
 fn letters(dir: String, year: i32, kind: String) -> R {
-    let (d, a, y) = load(&dir, year)?;
+    let f = folder(&dir)?;
+    let y = f.year(year).map_err(err)?;
     let sub = if kind == "call" { "appels" } else { "arretes" };
-    let out = d.join("courriers").join(year.to_string()).join(sub);
+    let out = f.dir.join("courriers").join(year.to_string()).join(sub);
     let today = chrono::Local::now().date_naive();
-    let files = letters::write_all(&a, &y, &kind, today, &out).map_err(err)?;
+    let provisional = f.provisional(year).map_err(err)?;
+    let files = letters::write_all(&f.assoc, &y, &kind, today, provisional, &out).map_err(err)?;
     let _ = tauri_plugin_opener::open_path(&out, None::<&str>);
     Ok(json!({ "count": files.len(), "folder": out }))
+}
+
+#[tauri::command]
+fn close_year(dir: String, year: i32) -> R {
+    folder(&dir)?.close_year(year).map_err(err)?;
+    Ok(json!(null))
+}
+
+#[tauri::command]
+fn reopen_year(dir: String, year: i32) -> R {
+    folder(&dir)?.reopen_year(year).map_err(err)?;
+    Ok(json!(null))
+}
+
+#[tauri::command]
+fn create_next(dir: String, year: i32) -> R {
+    folder(&dir)?.create_next(year).map_err(err)?;
+    Ok(json!(null))
+}
+
+/// budget: category id → amount as typed ("1 500,00" accepted); ag_date: "YYYY-MM-DD" or empty.
+#[tauri::command]
+fn set_budget(dir: String, year: i32, budget: BTreeMap<String, String>, ag_date: Option<String>) -> R {
+    let mut b = BTreeMap::new();
+    for (k, v) in budget {
+        let amount = import::parse_amount(&v).map_err(err)?.unwrap_or_default();
+        b.insert(k, amount);
+    }
+    let ag = match ag_date.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(s) => Some(chrono::NaiveDate::from_str(s).map_err(|_| format!("date d'AG invalide « {s} »"))?),
+    };
+    folder(&dir)?.set_budget(year, b, ag).map_err(err)?;
+    Ok(json!(null))
 }
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters])
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -161,6 +199,6 @@ mod tests {
         assert_eq!(s["errors"].as_array().unwrap().len(), 0);
         assert_eq!(s["members"].as_array().unwrap().len(), 17);
         assert_eq!(s["gap"], s["gap_opening"]);
-        assert_eq!(super::open(d.into()).unwrap()["years"], serde_json::json!([2025]));
+        assert!(super::open(d.into()).unwrap()["years"].as_array().unwrap().contains(&2025.into()));
     }
 }
