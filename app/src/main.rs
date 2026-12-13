@@ -121,11 +121,13 @@ fn import_csv(dir: String, year: i32, file: String) -> R {
     Ok(json!({ "added": added, "payables": payables, "errors": errors }))
 }
 
-/// One PDF per member in <dir>/courriers/<year>/, then opens that folder. kind: "call" | "statement".
+/// One PDF per member in <dir>/courriers/<year>/<appels|arretes>/, then opens that folder.
+/// kind: "call" | "statement".
 #[tauri::command]
 fn letters(dir: String, year: i32, kind: String) -> R {
     let (d, a, y) = load(&dir, year)?;
-    let out = d.join("courriers").join(year.to_string());
+    let sub = if kind == "call" { "appels" } else { "arretes" };
+    let out = d.join("courriers").join(year.to_string()).join(sub);
     let today = chrono::Local::now().date_naive();
     let files = letters::write_all(&a, &y, &kind, today, &out).map_err(err)?;
     let _ = tauri_plugin_opener::open_path(&out, None::<&str>);
