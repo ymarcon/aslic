@@ -46,6 +46,8 @@ pub struct Segment {
 }
 
 /// Share table (répartition) applying from `from_year` until the next table.
+/// The owner of a lot on 1 January is charged for the whole year: a sale during the year
+/// only shows in the next table (from the following year).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShareTable {
     pub from_year: i32,
@@ -98,6 +100,19 @@ pub struct Year {
     /// Expenses of this fiscal year not paid at closing (invoice not received, snow estimate…).
     #[serde(default)]
     pub payables: Vec<Payable>,
+    /// Amounts moved from one member's account to another's, outside the bank
+    /// (e.g. seller's credit passed to the buyer at a sale).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transfers: Vec<Transfer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Transfer {
+    pub date: NaiveDate,
+    pub label: String,
+    pub from: MemberId,
+    pub to: MemberId,
+    pub amount: Money,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -59,7 +59,11 @@
   ("Total", doc.total),
 )
 #v(0.2cm)
-#align(right)[Votre quote-part : *#doc.permille millièmes*, soit *#doc.share*]
+#if doc.has_share [
+  #align(right)[Votre quote-part : *#doc.permille millièmes*, soit *#doc.share*]
+] else [
+  #align(right)[Vous n'avez plus de lot dans l'association pour cet exercice.]
+]
 #v(0.25cm)
 
 == #doc.account_title

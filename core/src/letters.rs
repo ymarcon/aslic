@@ -60,7 +60,7 @@ fn by_group(assoc: &Association, amounts: &std::collections::BTreeMap<CategoryId
     (groups.into_iter().map(|(g, v)| json!({ "label": g, "amount": eur(v) })).collect(), total)
 }
 
-/// Account lines: opening balance, member's payments, then the closing line (call or charge).
+/// Account lines: opening balance, payments and transfers, then the closing line (call or charge, omitted when zero).
 fn account(y: &Year, member: &str, last: (NaiveDate, String, Decimal)) -> (Vec<Value>, Decimal, Decimal) {
     let (mut debit, mut credit) = (Decimal::ZERO, Decimal::ZERO);
     let mut rows = vec![];
@@ -80,12 +80,12 @@ fn account(y: &Year, member: &str, last: (NaiveDate, String, Decimal)) -> (Vec<V
     let jan1 = NaiveDate::from_ymd_opt(y.year, 1, 1).unwrap();
     let opening = y.opening.members.get(member).copied().unwrap_or_default();
     push(jan1, format!("Solde antérieur au 31/12/{}", y.year - 1), opening);
-    let mut payments: Vec<&Entry> = y.entries.iter().filter(|e| e.member.as_deref() == Some(member)).collect();
-    payments.sort_by_key(|e| e.date);
-    for e in payments {
-        push(e.date, "Votre règlement".into(), e.amount);
+    for (d, label, amount) in compta::movements(y, member) {
+        push(d, label, amount);
     }
-    push(last.0, last.1, -last.2);
+    if !last.2.is_zero() {
+        push(last.0, last.1, -last.2);
+    }
     (rows, debit, credit)
 }
 
@@ -100,8 +100,8 @@ fn header(assoc: &Association, m: &Member, on: NaiveDate) -> Value {
 /// Data for the call for payment of `member` for year `y`, issued on `on`.
 pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> Result<Value> {
     let m = assoc.member(member).with_context(|| format!("propriétaire inconnu « {member} »"))?;
-    let calls = compta::calls(assoc, y.year, &y.budget, &compta::current_balances(y))?;
-    let call = calls.iter().find(|c| c.member == member).with_context(|| format!("{member} n'a pas de quote-part en {}", y.year))?;
+    let calls = compta::calls(assoc, y)?;
+    let call = calls.iter().find(|c| c.member == member).with_context(|| format!("{member} n'est pas concerné par l'exercice {}", y.year))?;
     let body = match m.letter.as_ref().and_then(|v| assoc.letters.variants.get(v)) {
         Some(text) => text,
         None => &assoc.letters.call,
@@ -117,6 +117,7 @@ pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> 
         "signature": lines(&assoc.letters.signature),
         "groups_title": "Répartition des charges (budget voté)",
         "groups": groups, "total": eur(total),
+        "has_share": !call.permille.is_zero(),
         "permille": format!("{}", call.permille).replace('.', ","), "share": eur(call.share),
         "account_title": format!("Votre compte au {}", date(on)),
         "rows": rows, "debit": eur(debit), "credit": eur(credit),
@@ -131,16 +132,14 @@ pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> 
 pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> Result<Value> {
     let m = assoc.member(member).with_context(|| format!("propriétaire inconnu « {member} »"))?;
     let c = compta::close(assoc, y)?;
-    let permille = compta::shares(assoc, y.year)?
-        .get(member)
-        .copied()
-        .with_context(|| format!("{member} n'a pas de quote-part en {}", y.year))?;
+    // no lot this year (former owner): zero share, only the account is shown
+    let permille = compta::shares(assoc, y.year)?.get(member).copied().unwrap_or_default();
     let charge = c.charges.get(member).copied().unwrap_or_default();
     let (groups, total) = by_group(assoc, &c.realized);
     let dec31 = NaiveDate::from_ymd_opt(y.year, 12, 31).unwrap();
     let (rows, debit, credit) = account(y, member, (dec31, format!("Votre quote-part exercice {}", y.year), charge));
     let balance = credit - debit;
-    debug_assert_eq!(balance, c.balances[member]);
+    debug_assert_eq!(balance, c.balances.get(member).copied().unwrap_or_default());
     let mut d = header(assoc, m, on);
     d["doc"] = json!({
         "kind": "statement",
@@ -149,6 +148,7 @@ pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate
         "provisional": !y.closed,
         "groups_title": "Répartition des dépenses réalisées",
         "groups": groups, "total": eur(total),
+        "has_share": !permille.is_zero(),
         "permille": format!("{}", permille.round_dp_with_strategy(3, RoundingStrategy::MidpointAwayFromZero)).replace('.', ","),
         "share": eur(charge),
         "account_title": "Rappel de votre compte",
@@ -178,10 +178,10 @@ pub fn render(docs: &[Value]) -> Result<Vec<Vec<u8>>> {
         .collect()
 }
 
-/// One letter per member with a share, written to `out/<appel|arrete>-<annee>-<id>.pdf`.
+/// One letter per member concerned by the year (share or balance), written to `out/<appel|arrete>-<annee>-<id>.pdf`.
 /// Kind: "call" or "statement". Returns the files written.
 pub fn write_all(assoc: &Association, y: &Year, kind: &str, on: NaiveDate, out: &std::path::Path) -> Result<Vec<std::path::PathBuf>> {
-    let members: Vec<String> = compta::shares(assoc, y.year)?.into_keys().collect();
+    let members: Vec<String> = compta::members_of_year(assoc, y)?.into_iter().collect();
     let prefix = match kind {
         "call" => "appel",
         "statement" => "arrete",

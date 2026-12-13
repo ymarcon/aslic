@@ -16,6 +16,91 @@ fn allocate_adds_up_to_the_cent() {
     assert_eq!(a["b"], dec!(33.33));
 }
 
+/// Two lots on one segment; lot 2 sold by S (seller) to B (buyer): from 2026 the table says B.
+const SMALL: &str = r#"
+name = "ASL test"
+address = "1 chemin"
+city = "Ville"
+[[segments]]
+id = "A"
+label = "Chemin"
+length_m = "100"
+[[share_tables]]
+from_year = 2025
+lots = [{ member = "K", dwellings = 1, segments = ["A"] }, { member = "S", dwellings = 1, segments = ["A"] }]
+[[share_tables]]
+from_year = 2026
+lots = [{ member = "K", dwellings = 1, segments = ["A"] }, { member = "B", dwellings = 1, segments = ["A"] }]
+[[members]]
+id = "K"
+name = "Keeper"
+address = "x"
+[[members]]
+id = "S"
+name = "Seller"
+address = "x"
+[[members]]
+id = "B"
+name = "Buyer"
+address = "x"
+[[categories]]
+id = "route"
+label = "Route"
+group = "Entretien"
+[letters]
+call = "Madame, Monsieur, appel {annee}."
+payment = "Virement"
+signature = "Le président"
+"#;
+
+fn small_2026() -> (Association, Year) {
+    let a: Association = toml::from_str(SMALL).unwrap();
+    let y: Year = serde_json::from_value(serde_json::json!({
+        "year": 2026,
+        "opening": { "bank": "50", "members": { "K": "0", "S": "-30", "B": "0" } },
+        "budget": { "route": "1000" },
+    }))
+    .unwrap();
+    (a, y)
+}
+
+#[test]
+fn sale_former_owner_and_transfer() {
+    let (a, mut y) = small_2026();
+    // the 2025 owner is charged for 2025, the buyer from 2026
+    assert!(shares(&a, 2025).unwrap().contains_key("S"));
+    assert!(!shares(&a, 2026).unwrap().contains_key("S"));
+
+    // former owner S still owes 30: listed, nothing to pay as a share, debt called
+    let c = calls(&a, &y).unwrap();
+    let s = c.iter().find(|c| c.member == "S").expect("former owner with a debt must be listed");
+    assert_eq!((s.permille, s.share, s.due), (Decimal::ZERO, Decimal::ZERO, dec!(30)));
+    assert_eq!(c.iter().find(|c| c.member == "B").unwrap().due, dec!(500));
+
+    // the notaire has the buyer take over the seller's debt: transfer 30 from B to S
+    let gap = opening_gap(&y);
+    y.transfers.push(Transfer {
+        date: chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+        label: "Reprise du solde vendeur".into(),
+        from: "B".into(),
+        to: "S".into(),
+        amount: dec!(30),
+    });
+    assert!(validate(&a, &y).is_empty());
+    let cl = close(&a, &y).unwrap();
+    assert_eq!(cl.balances["S"], Decimal::ZERO);
+    assert_eq!(cl.balances["B"], dec!(-30)); // no expense entered yet: only the transfer
+    assert_eq!(cl.gap(), gap, "a transfer never moves money in the bank");
+    // S still gets a statement for 2026 (the transfer is on it)
+    assert!(members_of_year(&a, &y).unwrap().contains("S"));
+    let st = crate::letters::statement_data(&a, &y, "S", y.transfers[0].date).unwrap();
+    assert_eq!(st["doc"]["has_share"], false);
+    assert_eq!(st["doc"]["rows"].as_array().unwrap().len(), 2, "opening + transfer, no zero charge line");
+
+    y.transfers[0].to = "B".into();
+    assert!(!validate(&a, &y).is_empty(), "transfer to oneself is refused");
+}
+
 #[test]
 fn amounts_and_dates_in_french() {
     assert_eq!(import::parse_amount("1 386,53 €").unwrap(), Some(dec!(1386.53)));
@@ -77,7 +162,7 @@ fn call_2025_is_budget_share_minus_credit() {
     let Some(d) = data() else { return };
     let a = Association::load(&d.join("association.toml")).unwrap();
     let y = Year::load(&d.join("2025.json")).unwrap();
-    let calls = calls(&a, 2025, &y.budget, &y.opening.members).unwrap();
+    let calls = calls(&a, &Year { entries: vec![], ..y.clone() }).unwrap();
     for c in &calls {
         assert_eq!(c.due, (c.share - c.balance).max(Decimal::ZERO), "{}", c.member);
     }

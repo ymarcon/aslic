@@ -47,7 +47,12 @@ fn summary(dir: String, year: i32) -> R {
     }
     let c = compta::close(&a, &y).map_err(err)?;
     let paid = compta::payments(&y);
-    let calls = compta::calls(&a, year, &y.budget, &compta::current_balances(&y)).map_err(err)?;
+    let calls = compta::calls(&a, &y).map_err(err)?;
+    let mut transfers = std::collections::BTreeMap::<&str, Decimal>::new();
+    for t in &y.transfers {
+        *transfers.entry(&t.from).or_default() -= t.amount;
+        *transfers.entry(&t.to).or_default() += t.amount;
+    }
     let zero = Decimal::ZERO;
 
     let members: Vec<Value> = calls
@@ -60,6 +65,7 @@ fn summary(dir: String, year: i32) -> R {
                 "permille": call.permille,
                 "opening": y.opening.members.get(m).unwrap_or(&zero),
                 "paid": paid.get(m).unwrap_or(&zero),
+                "transfers": transfers.get(m.as_str()).unwrap_or(&zero),
                 "call": call.share,
                 "due": call.due,
                 "charge": c.charges.get(m).unwrap_or(&zero),
