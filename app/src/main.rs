@@ -218,6 +218,17 @@ fn letters(dir: String, year: i32, kind: String) -> R {
     Ok(json!({ "count": files.len(), "folder": out }))
 }
 
+/// Situation of all owners at year end, one PDF for everyone (sent before the AG).
+#[tauri::command]
+fn situation(dir: String, year: i32) -> R {
+    let f = folder(&dir)?;
+    let y = f.year(year).map_err(err)?;
+    let today = chrono::Local::now().date_naive();
+    let file = letters::write_situation(&f.assoc(year).map_err(err)?, &y, today, f.provisional(year).map_err(err)?, &f.year_dir(year)).map_err(err)?;
+    let _ = tauri_plugin_opener::open_path(&file, None::<&str>);
+    Ok(json!({ "file": file }))
+}
+
 #[tauri::command]
 fn close_year(dir: String, year: i32) -> R {
     act(&dir, format!("clôture de {year}"), |f| f.close_year(year))
@@ -358,7 +369,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx, put_entry, put_payable, put_transfer, last_action, undo])
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, situation, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx, put_entry, put_payable, put_transfer, last_action, undo])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

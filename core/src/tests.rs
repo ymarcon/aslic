@@ -428,6 +428,32 @@ fn xlsx_export_writes_every_sheet() {
 }
 
 #[test]
+fn situation_of_owners() {
+    let (a, mut y) = small_2026();
+    y.transfers.push(Transfer {
+        date: chrono::NaiveDate::from_ymd_opt(2026, 3, 1).unwrap(),
+        label: "t".into(),
+        from: "B".into(),
+        to: "S".into(),
+        amount: dec!(30),
+    });
+    let on = chrono::NaiveDate::from_ymd_opt(2027, 3, 1).unwrap();
+    let d = crate::letters::situation_data(&a, &y, on, true).unwrap();
+    let c = crate::compta::close(&a, &y).unwrap();
+    let sum: Decimal = c.balances.values().sum();
+    assert_eq!(d["doc"]["total"]["text"], crate::letters::eur(sum));
+    let rows = d["doc"]["rows"].as_array().unwrap();
+    assert!(rows.iter().any(|r| r["amount"]["neg"] == true), "a debtor is flagged for red");
+    let out = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/export-sample");
+    let f = crate::letters::write_situation(&a, &y, on, true, &out).unwrap();
+    assert!(std::fs::read(f).unwrap().starts_with(b"%PDF"));
+    let Some(dd) = data() else { return };
+    let a = Association::load(&dd.join("2025/association.toml")).unwrap();
+    let y = Year::load(&dd.join("2025/exercice.json")).unwrap();
+    crate::letters::write_situation(&a, &y, on, false, &out).unwrap();
+}
+
+#[test]
 fn edit_entries_payables_and_transfers() {
     use crate::folder::Folder;
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-edit");

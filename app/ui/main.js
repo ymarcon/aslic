@@ -1,5 +1,5 @@
 // commands that only read or make documents: the others change the folder and can be undone
-const READS = new Set(["open", "summary", "letters", "export_xlsx", "preview_letter", "get_assoc", "preview_shares", "last_action", "undo"]);
+const READS = new Set(["open", "summary", "letters", "situation", "export_xlsx", "preview_letter", "get_assoc", "preview_shares", "last_action", "undo"]);
 async function invoke(cmd, args) {
   try {
     return await window.__TAURI__.core.invoke(cmd, args);
@@ -325,6 +325,14 @@ document.addEventListener("keydown", (ev) => {
     undo();
   }
 });
+$("situation").onclick = async () => {
+  try {
+    const r = await invoke("situation", { dir, year: Number($("year").value) });
+    show(`<div class="alert ok">Situation des propriétaires enregistrée : ${esc(r.file)}</div>`);
+  } catch (e) {
+    show(`<div class="alert">${esc(e)}</div>`);
+  }
+};
 $("xlsx").onclick = async () => {
   try {
     const r = await invoke("export_xlsx", { dir, year: Number($("year").value) });

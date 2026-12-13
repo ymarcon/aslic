@@ -11,6 +11,7 @@ use typst::foundations::{Dict, IntoValue};
 use typst_as_lib::{TypstEngine, typst_kit_options::TypstKitFontOptions};
 
 const TEMPLATE: &str = include_str!("../templates/letter.typ");
+const SITUATION: &str = include_str!("../templates/situation.typ");
 
 /// "1 062,48 €" (narrow no-break space between thousands).
 pub fn eur(x: Decimal) -> String {
@@ -161,10 +162,51 @@ pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate
     Ok(d)
 }
 
+/// Data for the situation of all owners at the end of year `y`: one document for everyone, before the AG.
+pub fn situation_data(assoc: &Association, y: &Year, on: NaiveDate, provisional: bool) -> Result<Value> {
+    let c = compta::close(assoc, y)?;
+    let money = |v: Decimal| json!({ "text": eur(v), "neg": v < Decimal::ZERO });
+    let members = compta::members_of_year(assoc, y)?;
+    let bal: Vec<Decimal> = members.iter().map(|m| c.balances.get(m).copied().unwrap_or_default()).collect();
+    let rows: Vec<Value> = members
+        .iter()
+        .zip(&bal)
+        .map(|(m, v)| json!({ "name": assoc.member(m).map(|x| x.name.as_str()).unwrap_or(m), "amount": money(*v) }))
+        .collect();
+    let lh = assoc.letterhead();
+    Ok(json!({
+        "assoc": { "name": lh.name, "address": lines(&lh.address) },
+        "place_date": format!("{}, le {}", lh.city, date(on)),
+        "doc": {
+            "title": "SITUATION DES PROPRIÉTAIRES",
+            "subtitle": format!("Exercice {} — du 01/01/{} au 31/12/{}", y.year, y.year, y.year),
+            "provisional": provisional,
+            "column": format!("Situation au 31/12/{}", y.year),
+            "rows": rows,
+            "total": money(bal.iter().sum()),
+            "creditors": money(bal.iter().filter(|v| **v > Decimal::ZERO).sum()),
+            "debtors": money(bal.iter().filter(|v| **v < Decimal::ZERO).sum()),
+        },
+    }))
+}
+
+/// The situation PDF of year `y`, written to `out/situation-<annee>.pdf`.
+pub fn write_situation(assoc: &Association, y: &Year, on: NaiveDate, provisional: bool, out: &std::path::Path) -> Result<std::path::PathBuf> {
+    let pdf = render_with(SITUATION, &[situation_data(assoc, y, on, provisional)?])?.remove(0);
+    std::fs::create_dir_all(out)?;
+    let f = out.join(format!("situation-{}.pdf", y.year));
+    std::fs::write(&f, pdf)?;
+    Ok(f)
+}
+
 /// Render letters (one `*_data` value each) into PDFs. Fonts are embedded: same output on every computer.
 pub fn render(docs: &[Value]) -> Result<Vec<Vec<u8>>> {
+    render_with(TEMPLATE, docs)
+}
+
+fn render_with(template: &str, docs: &[Value]) -> Result<Vec<Vec<u8>>> {
     let engine = TypstEngine::builder()
-        .main_file(TEMPLATE)
+        .main_file(template)
         .search_fonts_with(TypstKitFontOptions::default().include_system_fonts(false).include_embedded_fonts(true))
         .build();
     docs.iter()
