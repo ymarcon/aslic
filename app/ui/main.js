@@ -59,20 +59,13 @@ async function show(notice = "") {
       <tfoot><tr><td>Total</td><td></td><td class="n">${money(sum(s.members, "opening"))}</td><td class="n">${money(sum(s.members, "paid"))}</td>${tr ? `<td class="n">${money(sum(s.members, "transfers"))}</td>` : ""}
         <td class="n">${money(sum(s.members, "call"))}</td><td class="n">${money(sum(s.members, "due"))}</td>
         <td class="n">${money(sum(s.members, "charge"))}</td><td class="n">${money(sum(s.members, "closing"))}</td></tr></tfoot>
-    </table></section>
+    </table>${transfersPanel(s)}</section>
 
     <section id="p-expenses" role="tabpanel">${expenses(s)}</section>
 
-    <section id="p-payables" role="tabpanel">
-    ${s.payables.length ? `<table><thead><tr><th>Libellé</th><th class="n">Exercice</th><th class="n">Montant</th></tr></thead>
-      <tbody>${s.payables.map((p) => `<tr><td>${esc(p.label)}</td><td class="n">${p.exercice}</td><td class="n">${money(p.amount)}</td></tr>`).join("")}</tbody></table>`
-      : `<p class="empty">Aucune dette en attente de règlement.</p>`}
-    </section>
+    <section id="p-payables" role="tabpanel">${payablesPanel(s)}</section>
 
-    <section id="p-entries" role="tabpanel">
-      <table><thead><tr><th>Date</th><th>Libellé</th><th>Affectation</th><th class="n">Montant</th></tr></thead>
-      <tbody>${s.entries.map((e) => `<tr><td>${e.date}</td><td>${esc(e.label)}</td><td>${esc(e.what)}</td><td class="n">${bal(e.amount)}</td></tr>`).join("")}</tbody></table>
-    </section>
+    <section id="p-entries" role="tabpanel">${entriesPanel(s)}</section>
 
     <section id="p-letters" role="tabpanel">${letterForm(s)}</section>`;
   selectTab(tab);
@@ -83,7 +76,7 @@ const TABS = [
   ["members", "Propriétaires", (s) => s.members.length],
   ["expenses", "Dépenses", null],
   ["payables", "Dettes", (s) => s.payables.length],
-  ["entries", "Opérations bancaires", (s) => s.entries.length],
+  ["entries", "Opérations bancaires", (s) => s.todo ? `${s.entries.length}</span> <span class="count warn">${s.todo} à affecter` : s.entries.length],
   ["letters", "Courriers", null],
 ];
 let tab = localStorage.getItem("tab") || "members";
@@ -173,8 +166,9 @@ function yearBar(s) {
     if (!s.next_closed) b.push(`<button data-act="reopen">Rouvrir ${y}</button>`);
   } else {
     status = `Exercice ${y} en cours${s.ag_date ? `, budget voté en AG le ${frDate(s.ag_date)}` : ", budget non voté (projet) : les appels sont envoyés par anticipation"}.`;
-    if (s.prev_closed) b.push(`<button data-act="close">Clôturer ${y}…</button>`);
-    else status += ` Clôturez d'abord ${y - 1}.`;
+    if (!s.prev_closed) status += ` Clôturez d'abord ${y - 1}.`;
+    else if (s.todo) status += ` Clôture possible quand les ${s.todo} opération(s) « à affecter » seront affectées.`;
+    else b.push(`<button data-act="close">Clôturer ${y}…</button>`);
   }
   if (!s.has_next && s.prev_closed) b.push(`<button data-act="next">Préparer l'exercice ${y + 1}</button>`);
   return `<div class="yearbar"><span>${status}</span><span class="spacer"></span>${b.join("")}</div>`;
@@ -267,7 +261,7 @@ $("open").onclick = async () => {
   const d = await open({ directory: true, title: "Dossier de l'association" });
   if (d) openDir(d);
 };
-$("year").onchange = () => show();
+$("year").onchange = () => { editing = null; show(); };
 $("assoc").onclick = () => openSettings();
 $("xlsx").onclick = async () => {
   try {
@@ -301,4 +295,5 @@ async function letters(kind, what) {
 $("calls").onclick = () => letters("call", "appel(s) de charges");
 $("statements").onclick = () => letters("statement", "arrêté(s) des comptes");
 
-if (dir) openDir(dir);
+// start once every script (settings.js, edit.js) is loaded
+window.addEventListener("DOMContentLoaded", () => dir && openDir(dir));

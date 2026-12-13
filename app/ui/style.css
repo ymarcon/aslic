@@ -54,3 +54,14 @@ label.field { display: flex; flex-direction: column; gap: .2rem; margin-top: .6r
 label.field span { font-size: .85rem; color: var(--muted); }
 label.field textarea, label.field input { width: 100%; }
 textarea[readonly], input[readonly] { background: #f3f5f7; }
+tr.todo td { background: #fff4e5; }
+tr.editing td { background: #eef5fc; vertical-align: middle; }
+td.actions { white-space: nowrap; text-align: right; }
+td.actions button { padding: .2rem .55rem; margin-left: .2rem; }
+.warn { color: #9a5b00; font-weight: 600; }
+.tabs .count.warn { background: #ffe2b8; color: #7a4800; }
+tr.new td { background: #fafbfc; }
+table.form input:not([type=date]), table.form select { width: 100%; min-width: 0; box-sizing: border-box; }
+table.form input.amount { width: 6.5rem; text-align: right; }
+table.form td:has(> [data-f=sign]) { white-space: nowrap; }
+table.form [data-f=sign] { width: auto; }

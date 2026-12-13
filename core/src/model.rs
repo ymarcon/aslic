@@ -171,7 +171,8 @@ pub struct Opening {
     pub payables: Vec<Payable>,
 }
 
-/// One bank movement. Exactly one of `member`, `category`, `settles` is set.
+/// One bank movement. At most one of `member`, `category`, `settles` is set; none = "à affecter"
+/// (counted in the bank, nowhere else; the year cannot be closed until it is assigned).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
     pub date: NaiveDate,
@@ -187,6 +188,9 @@ pub struct Entry {
     /// Payment of a payable from a previous year (id of the payable).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settles: Option<String>,
+    /// Why an imported line could not be assigned (shown until it is).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -202,16 +206,22 @@ pub enum EntryKind<'a> {
     Payment(&'a str),
     Expense(&'a str),
     Settlement(&'a str),
+    Unassigned,
 }
 
 impl Entry {
+    pub fn is_unassigned(&self) -> bool {
+        self.member.is_none() && self.category.is_none() && self.settles.is_none()
+    }
+
     pub fn kind(&self) -> Result<EntryKind<'_>> {
         match (&self.member, &self.category, &self.settles) {
             (Some(m), None, None) => Ok(EntryKind::Payment(m)),
             (None, Some(c), None) => Ok(EntryKind::Expense(c)),
             (None, None, Some(p)) => Ok(EntryKind::Settlement(p)),
+            (None, None, None) => Ok(EntryKind::Unassigned),
             _ => bail!(
-                "{} « {} » : indiquer soit un propriétaire, soit une catégorie, soit une dette réglée",
+                "{} « {} » : un seul choix parmi propriétaire, poste de dépense ou dette réglée",
                 self.date.format("%d/%m/%Y"),
                 self.label
             ),

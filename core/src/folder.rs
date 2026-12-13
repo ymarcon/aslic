@@ -79,6 +79,10 @@ impl Folder {
             bail!("clôturer d'abord l'exercice {}", year - 1);
         }
         compta::close(&self.assoc, &y)?; // refuses inconsistent accounts
+        let todo = y.entries.iter().filter(|e| e.is_unassigned()).count();
+        if todo > 0 {
+            bail!("{todo} opération(s) bancaire(s) encore « à affecter » en {year}");
+        }
         self.save(&y)?; // refreshes the next year's opening
         y.closed = true;
         y.save(&self.path(year))?;
@@ -200,6 +204,101 @@ impl Folder {
         let locked = years.iter().any(|&y| self.try_year(y).ok().flatten().is_some_and(|y| y.closed));
         (years, locked)
     }
+
+    /// Apply a change to an open year; refused (nothing written) if the result is inconsistent.
+    pub fn update(&self, year: i32, change: impl FnOnce(&mut Year) -> Result<()>) -> Result<()> {
+        let mut y = self.year(year)?;
+        if y.closed {
+            bail!("l'exercice {year} est clôturé : le rouvrir pour le modifier");
+        }
+        change(&mut y)?;
+        let errs = compta::validate(&self.assoc, &y);
+        if !errs.is_empty() {
+            bail!("{}", errs.join("\n"));
+        }
+        self.save(&y)
+    }
+
+    /// Add (`at` None), replace or delete (`new` None) a bank line. `at` = (index, line as last read):
+    /// refused if the file changed in between.
+    pub fn put_entry(&self, year: i32, at: Option<(usize, Entry)>, new: Option<Entry>) -> Result<()> {
+        let new = new.map(|mut e| {
+            if !e.is_unassigned() {
+                e.note = None; // assigned: the import note no longer applies
+            }
+            e.label = e.label.trim().to_string();
+            e
+        });
+        self.update(year, |y| put(&mut y.entries, at, new))
+    }
+
+    /// Add (`id` None), replace or delete (`new` None) a payable of this year.
+    pub fn put_payable(&self, year: i32, id: Option<&str>, new: Option<Payable>) -> Result<()> {
+        self.update(year, |y| {
+            let at = match id {
+                Some(id) => Some(
+                    y.payables
+                        .iter()
+                        .position(|p| p.id == id)
+                        .with_context(|| format!("dette « {id} » introuvable dans {year} (les dettes reportées ne se modifient pas)"))?,
+                ),
+                None => None,
+            };
+            let new = match new {
+                Some(mut p) => {
+                    p.exercice = year;
+                    p.label = p.label.trim().to_string();
+                    p.id = match at {
+                        Some(i) => y.payables[i].id.clone(), // keep the id: entries may refer to it later
+                        None => unique_id(y, &format!("{year}-{}", crate::import::norm(&p.label))),
+                    };
+                    Some(p)
+                }
+                None => None,
+            };
+            match (at, new) {
+                (Some(i), Some(p)) => y.payables[i] = p,
+                (Some(i), None) => drop(y.payables.remove(i)),
+                (None, Some(p)) => y.payables.push(p),
+                (None, None) => {}
+            }
+            Ok(())
+        })
+    }
+
+    /// Add, replace or delete a transfer between members (same conventions as `put_entry`).
+    pub fn put_transfer(&self, year: i32, at: Option<(usize, Transfer)>, new: Option<Transfer>) -> Result<()> {
+        self.update(year, |y| put(&mut y.transfers, at, new))
+    }
+}
+
+/// Add / replace / delete in a list, checking the element is still the one the user saw.
+fn put<T: PartialEq>(v: &mut Vec<T>, at: Option<(usize, T)>, new: Option<T>) -> Result<()> {
+    match (at, new) {
+        (None, Some(n)) => v.push(n),
+        (Some((i, old)), n) => {
+            if v.get(i) != Some(&old) {
+                bail!("la ligne a été modifiée entre-temps : rechargez l'écran");
+            }
+            match n {
+                Some(n) => v[i] = n,
+                None => drop(v.remove(i)),
+            }
+        }
+        (None, None) => {}
+    }
+    Ok(())
+}
+
+fn unique_id(y: &Year, base: &str) -> String {
+    let taken = |id: &str| y.payables.iter().chain(&y.opening.payables).any(|p| p.id == id);
+    let mut id = base.to_string();
+    let mut n = 2;
+    while taken(&id) {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    id
 }
 
 /// Members a year file refers to.

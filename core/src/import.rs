@@ -111,16 +111,26 @@ fn row(
         return Ok(Row::Skip);
     }
     let amount = inc.unwrap_or_default() - out.unwrap_or_default();
-    let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut label = label.split_whitespace().collect::<Vec<_>>().join(" ");
+    let parsed_date = parse_date(date);
+
+    // a dated bank line is never lost: if it cannot be assigned, it comes in "à affecter"
+    let entry = |label: String, how: Result<(Option<String>, Option<String>, Option<String>)>| -> Result<Row> {
+        let date = parsed_date.with_context(|| format!("« {label} » : date « {date} » illisible"))?;
+        let (member, category, settles, note) = match how {
+            Ok((m, c, p)) => (m, c, p, None),
+            Err(e) => (None, None, None, Some(e.to_string())),
+        };
+        let label = if label.is_empty() { "(sans libellé)".to_string() } else { label };
+        Ok(Row::Entry(Entry { date, label, amount, member, category, settles, note }))
+    };
 
     if norm(cat) == norm(PAYMENT) || (!member.is_empty() && amount > Decimal::ZERO) {
-        let m = assoc
-            .members
-            .iter()
-            .find(|m| !member.is_empty() && norm(&m.id) == norm(member))
-            .with_context(|| format!("« {label} » : propriétaire « {member} » inconnu"))?;
-        let date = parse_date(date).with_context(|| format!("« {label} » : date « {date} » illisible"))?;
-        return Ok(Row::Entry(Entry { date, label, amount, member: Some(m.id.clone()), category: None, settles: None }));
+        let m = assoc.members.iter().find(|m| !member.is_empty() && norm(&m.id) == norm(member));
+        let how = m
+            .map(|m| (Some(m.id.clone()), None, None))
+            .with_context(|| if member.is_empty() { "propriétaire non indiqué".into() } else { format!("propriétaire « {member} » inconnu") });
+        return entry(label, how);
     }
 
     // "Revêtement route 2024": expense of an earlier year → pays an open payable.
@@ -128,14 +138,19 @@ fn row(
         Some((l, y)) if y.len() == 4 && y.parse::<i32>().is_ok_and(|y| y < year.year) => (l, y.parse().unwrap()),
         _ => (cat, year.year),
     };
-    let category = assoc
-        .categories
-        .iter()
-        .find(|c| norm(&c.label) == norm(cat_label) || norm(&c.id) == norm(cat_label))
-        .with_context(|| format!("« {label} » : catégorie « {cat} » inconnue"))?;
-    let label = if label.is_empty() { category.label.clone() } else { label };
+    let category = assoc.categories.iter().find(|c| norm(&c.label) == norm(cat_label) || norm(&c.id) == norm(cat_label));
+    let Some(category) = category else {
+        let why = if cat.is_empty() { "poste non indiqué".to_string() } else { format!("poste « {cat} » inconnu") };
+        if parsed_date.is_none() {
+            bail!("« {label} » : {why}, et pas de date");
+        }
+        return entry(label, Err(anyhow::anyhow!(why)));
+    };
+    if label.is_empty() {
+        label = category.label.clone();
+    }
 
-    let Some(date) = parse_date(date) else {
+    if parsed_date.is_none() {
         // no date: not paid yet. Already owed from an earlier year → nothing new.
         if year.opening.payables.iter().any(|p| norm(&p.label) == norm(&label)) {
             return Ok(Row::Skip);
@@ -148,7 +163,7 @@ fn row(
             exercice: year.year,
             amount: -amount,
         }));
-    };
+    }
 
     if exercice < year.year {
         let candidates: Vec<&Payable> = year
@@ -157,16 +172,16 @@ fn row(
             .iter()
             .filter(|p| p.category == category.id && p.exercice == exercice)
             .collect();
-        let p = match candidates.as_slice() {
-            [p] => *p,
-            many => match many.iter().find(|p| p.amount == -amount) {
-                Some(p) => *p,
-                None => bail!("« {label} » : aucune dette {exercice} « {} » à régler", category.label),
-            },
+        let found = match candidates.as_slice() {
+            [p] => Some(*p),
+            many => many.iter().find(|p| p.amount == -amount).copied(),
         };
-        return Ok(Row::Entry(Entry { date, label, amount, member: None, category: None, settles: Some(p.id.clone()) }));
+        let how = found
+            .map(|p| (None, None, Some(p.id.clone())))
+            .with_context(|| format!("aucune dette {exercice} « {} » à régler", category.label));
+        return entry(label, how);
     }
-    Ok(Row::Entry(Entry { date, label, amount, member: None, category: Some(category.id.clone()), settles: None }))
+    entry(label, Ok((None, Some(category.id.clone()), None)))
 }
 
 /// Add what is not already there (same date, label, amount; same payable id). Returns (entries, payables) added.

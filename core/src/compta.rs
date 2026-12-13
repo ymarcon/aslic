@@ -3,7 +3,7 @@
 use crate::model::*;
 use anyhow::{Result, bail};
 use rust_decimal::{Decimal, RoundingStrategy};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Millièmes per member for `year`, unrounded (they sum to exactly 1000 up to Decimal precision).
@@ -64,7 +64,19 @@ pub fn allocate(total: Money, weights: &BTreeMap<MemberId, Decimal>) -> BTreeMap
 pub fn validate(assoc: &Association, y: &Year) -> Vec<String> {
     let mut errs = Vec::new();
     let open: Vec<&str> = y.opening.payables.iter().map(|p| p.id.as_str()).collect();
+    let mut settled = std::collections::HashSet::new();
     for e in &y.entries {
+        if e.amount.is_zero() {
+            errs.push(format!("« {} » : montant nul", e.label));
+        }
+        if e.date.year() != y.year {
+            errs.push(format!("« {} » : date {} hors de l'exercice {}", e.label, e.date.format("%d/%m/%Y"), y.year));
+        }
+        if let Some(p) = &e.settles
+            && !settled.insert(p)
+        {
+            errs.push(format!("dette « {p} » réglée deux fois"));
+        }
         match e.kind() {
             Err(err) => errs.push(err.to_string()),
             Ok(EntryKind::Payment(m)) if assoc.member(m).is_none() => {
@@ -86,6 +98,14 @@ pub fn validate(assoc: &Association, y: &Year) -> Vec<String> {
         }
         if assoc.category(&p.category).is_none() {
             errs.push(format!("catégorie inconnue « {} » ({})", p.category, p.label));
+        }
+        if p.amount <= Decimal::ZERO {
+            errs.push(format!("dette « {} » : montant à indiquer", p.label));
+        }
+    }
+    for p in &y.payables {
+        if p.exercice != y.year {
+            errs.push(format!("dette « {} » : exercice {} au lieu de {}", p.label, p.exercice, y.year));
         }
     }
     for c in y.budget.keys() {

@@ -177,15 +177,20 @@ fn csv_import_rebuilds_the_year() {
     let mut empty = Year { entries: vec![], payables: vec![], ..y.clone() };
     let imp = import::parse(&std::fs::read_to_string(d.join("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
 
-    // one cheque in the sheet has no owner in column A: reported, not guessed
-    assert_eq!(imp.errors.len(), 1, "{:?}", imp.errors);
-    assert!(imp.errors[0].1.contains("propriétaire"));
+    // one cheque in the sheet has no owner in column A: kept "à affecter", not guessed, not lost
+    assert!(imp.errors.is_empty(), "{:?}", imp.errors);
+    let todo: Vec<&Entry> = imp.entries.iter().filter(|e| e.is_unassigned()).collect();
+    assert_eq!(todo.len(), 1);
+    assert_eq!(todo[0].note.as_deref(), Some("propriétaire non indiqué"));
     let (ne, np) = import::merge(&mut empty, imp).unwrap();
-    assert_eq!((ne, np), (y.entries.len() - 1, 1));
+    assert_eq!((ne, np), (y.entries.len(), 1));
+    // the year still computes (the line is in the bank only), the check shows the gap
+    let c = close(&a, &empty).unwrap();
+    assert_ne!(c.gap(), opening_gap(&empty));
     // importing the same file twice adds nothing
     let again = import::parse(&std::fs::read_to_string(d.join("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
     assert_eq!(import::merge(&mut empty, again).unwrap(), (0, 0));
-    for e in &empty.entries {
+    for e in empty.entries.iter().filter(|e| !e.is_unassigned()) {
         assert!(y.entries.contains(e), "unexpected {e:?}");
     }
 }
@@ -257,7 +262,7 @@ fn year_cycle_close_reopen_and_next_budget() {
     assert_eq!(f.years(), vec![2025, 2026]);
     assert_eq!(f.year(2026).unwrap().opening.bank, dec!(500));
     let mut y = f.year(2025).unwrap();
-    y.entries.push(Entry { date: d("2025-06-01"), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: None });
+    y.entries.push(Entry { date: d("2025-06-01"), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: None, note: None });
     f.save(&y).unwrap();
     let o = f.year(2026).unwrap().opening;
     assert_eq!((o.bank, o.members["K"], o.members["S"]), (dec!(300), dec!(400), dec!(-100)), "2026 opening refreshed");
@@ -416,4 +421,79 @@ fn xlsx_export_writes_every_sheet() {
     let a = Association::load(&d.join("association.toml")).unwrap();
     let y = Year::load(&d.join("2025.json")).unwrap();
     crate::export::write_xlsx(&a, &y, true, &out.join("2025.xlsx")).unwrap();
+}
+
+#[test]
+fn edit_entries_payables_and_transfers() {
+    use crate::folder::Folder;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-edit");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("association.toml"), SMALL).unwrap();
+    let y2025: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "ag_date": "2025-04-26",
+        "opening": { "bank": "100", "members": { "K": "100" },
+                     "payables": [{ "id": "2024-goudron", "label": "Goudron 2024", "category": "route", "exercice": 2024, "amount": "100" }] },
+        "entries": [{ "date": "2025-03-01", "label": "CHQ 123", "amount": "250", "note": "propriétaire non indiqué" }],
+    }))
+    .unwrap();
+    y2025.save(&dir.join("2025.json")).unwrap();
+    let f = Folder::open(&dir).unwrap();
+    let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let line = |y: &Year, i: usize| (i, y.entries[i].clone());
+
+    // an unassigned line blocks the closing
+    assert!(f.close_year(2025).unwrap_err().to_string().contains("à affecter"));
+
+    // assign it to S: note dropped
+    let y = f.year(2025).unwrap();
+    let mut e = y.entries[0].clone();
+    e.member = Some("S".into());
+    f.put_entry(2025, Some(line(&y, 0)), Some(e.clone())).unwrap();
+    assert_eq!(f.year(2025).unwrap().entries[0].note, None);
+    // a stale edit (screen showing the old line) is refused
+    assert!(f.put_entry(2025, Some(line(&y, 0)), Some(e.clone())).unwrap_err().to_string().contains("rechargez"));
+
+    // checks: two assignments, unknown member, zero amount, date outside the year, debt paid twice
+    let base = Entry { date: d("2025-05-01"), label: "x".into(), amount: dec!(-100), member: None, category: None, settles: None, note: None };
+    for (bad, why) in [
+        (Entry { member: Some("K".into()), category: Some("route".into()), ..base.clone() }, "un seul choix"),
+        (Entry { member: Some("Z".into()), ..base.clone() }, "inconnu"),
+        (Entry { amount: dec!(0), category: Some("route".into()), ..base.clone() }, "montant nul"),
+        (Entry { date: d("2024-12-31"), category: Some("route".into()), ..base.clone() }, "hors de l'exercice"),
+    ] {
+        assert!(f.put_entry(2025, None, Some(bad)).unwrap_err().to_string().contains(why), "{why}");
+    }
+    let pay = Entry { settles: Some("2024-goudron".into()), ..base.clone() };
+    f.put_entry(2025, None, Some(pay.clone())).unwrap();
+    assert!(f.put_entry(2025, None, Some(pay)).unwrap_err().to_string().contains("deux fois"));
+
+    // delete the payment line
+    let y = f.year(2025).unwrap();
+    f.put_entry(2025, Some(line(&y, 1)), None).unwrap();
+    assert_eq!(f.year(2025).unwrap().entries.len(), 1);
+
+    // payables of this year: add (id from label, unique), edit (id kept), delete; carried ones untouchable
+    let snow = Payable { id: String::new(), label: "Neige 2025-2026".into(), category: "route".into(), exercice: 0, amount: dec!(3500) };
+    f.put_payable(2025, None, Some(snow.clone())).unwrap();
+    f.put_payable(2025, None, Some(snow.clone())).unwrap();
+    let ids: Vec<String> = f.year(2025).unwrap().payables.iter().map(|p| p.id.clone()).collect();
+    assert_eq!(ids, vec!["2025-neige2025-2026", "2025-neige2025-2026-2"]);
+    assert_eq!(f.year(2025).unwrap().payables[0].exercice, 2025);
+    f.put_payable(2025, Some(&ids[0]), Some(Payable { amount: dec!(3000), label: "Neige (estimation)".into(), ..snow.clone() })).unwrap();
+    let p = &f.year(2025).unwrap().payables[0];
+    assert_eq!((p.id.as_str(), p.amount), ("2025-neige2025-2026", dec!(3000)));
+    f.put_payable(2025, Some(&ids[1]), None).unwrap();
+    assert!(f.put_payable(2025, Some("2024-goudron"), None).is_err());
+    assert!(f.put_payable(2025, None, Some(Payable { amount: dec!(0), ..snow })).is_err());
+
+    // transfers
+    let t = Transfer { date: d("2025-06-01"), label: "Reprise".into(), from: "K".into(), to: "S".into(), amount: dec!(10) };
+    f.put_transfer(2025, None, Some(t.clone())).unwrap();
+    assert!(f.put_transfer(2025, None, Some(Transfer { to: "K".into(), ..t.clone() })).is_err());
+    f.put_transfer(2025, Some((0, t)), None).unwrap();
+
+    // all assigned: closing works, then everything is locked
+    f.close_year(2025).unwrap();
+    assert!(f.put_entry(2025, None, Some(Entry { category: Some("route".into()), ..base })).is_err());
 }

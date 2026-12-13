@@ -79,20 +79,50 @@ fn summary(dir: String, year: i32) -> R {
             })
         })
         .collect();
-    let mut entries = y.entries.clone();
-    entries.sort_by_key(|e| std::cmp::Reverse(e.date));
-    let entries: Vec<Value> = entries
-        .iter()
-        .map(|e| {
+    // bank lines, newest first; idx + raw let the screen edit one line safely
+    let mut order: Vec<usize> = (0..y.entries.len()).collect();
+    order.sort_by_key(|&i| (!y.entries[i].is_unassigned(), std::cmp::Reverse(y.entries[i].date)));
+    let debt_label = |id: &str| y.opening.payables.iter().find(|p| p.id == id).map(|p| p.label.clone()).unwrap_or(id.to_string());
+    let entries: Vec<Value> = order
+        .into_iter()
+        .map(|i| {
+            let e = &y.entries[i];
             let what = match (&e.member, &e.category, &e.settles) {
                 (Some(m), _, _) => a.member(m).map(|x| x.name.clone()).unwrap_or(m.clone()),
                 (_, Some(cat), _) => a.category(cat).map(|x| x.label.clone()).unwrap_or(cat.clone()),
-                (_, _, Some(p)) => format!("Règlement dette {p}"),
+                (_, _, Some(p)) => format!("Règlement de la dette « {} »", debt_label(p)),
                 _ => String::new(),
             };
-            json!({ "date": e.date.format("%d/%m/%Y").to_string(), "label": e.label, "amount": e.amount, "what": what })
+            json!({ "idx": i, "raw": e, "date": e.date.format("%d/%m/%Y").to_string(), "label": e.label,
+                    "amount": e.amount, "what": what, "todo": e.is_unassigned(), "note": e.note })
         })
         .collect();
+    let payables: Vec<Value> = c
+        .open_payables
+        .iter()
+        .map(|p| {
+            let mut v = json!(p);
+            v["editable"] = json!(y.payables.iter().any(|q| q.id == p.id));
+            v["category_label"] = json!(a.category(&p.category).map(|x| x.label.as_str()).unwrap_or(&p.category));
+            v
+        })
+        .collect();
+    let transfers: Vec<Value> = y
+        .transfers
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let name = |m: &str| a.member(m).map(|x| x.name.clone()).unwrap_or(m.to_string());
+            json!({ "idx": i, "raw": t, "date": t.date.format("%d/%m/%Y").to_string(), "label": t.label,
+                    "from": name(&t.from), "to": name(&t.to), "amount": t.amount })
+        })
+        .collect();
+    // choices for assigning a bank line
+    let options = json!({
+        "members": a.members.iter().map(|m| json!({ "id": m.id, "name": m.name })).collect::<Vec<_>>(),
+        "categories": a.categories.iter().map(|k| json!({ "id": k.id, "label": k.label })).collect::<Vec<_>>(),
+        "debts": y.opening.payables.iter().map(|p| json!({ "id": p.id, "label": p.label, "exercice": p.exercice, "amount": p.amount })).collect::<Vec<_>>(),
+    });
 
     Ok(json!({
         "year": year,
@@ -114,8 +144,11 @@ fn summary(dir: String, year: i32) -> R {
         "realized_total": c.total,
         "members": members,
         "categories": categories,
-        "payables": c.open_payables,
+        "payables": payables,
         "entries": entries,
+        "transfers": transfers,
+        "todo": y.entries.iter().filter(|e| e.is_unassigned()).count(),
+        "options": options,
     }))
 }
 
@@ -177,6 +210,42 @@ fn set_budget(dir: String, year: i32, budget: BTreeMap<String, String>, ag_date:
         Some(s) => Some(chrono::NaiveDate::from_str(s).map_err(|_| format!("date d'AG invalide « {s} »"))?),
     };
     folder(&dir)?.set_budget(year, b, ag).map_err(err)?;
+    Ok(json!(null))
+}
+
+fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, String> {
+    serde_json::from_value(v).map_err(|e| format!("données invalides : {e}"))
+}
+
+/// Add (index None), replace or delete (entry None) a bank line.
+#[tauri::command]
+fn put_entry(dir: String, year: i32, index: Option<usize>, original: Option<Value>, entry: Option<Value>) -> R {
+    let at = match (index, original) {
+        (Some(i), Some(o)) => Some((i, parse(o)?)),
+        _ => None,
+    };
+    let new = entry.map(parse).transpose()?;
+    folder(&dir)?.put_entry(year, at, new).map_err(err)?;
+    Ok(json!(null))
+}
+
+/// Add (id None), replace or delete (payable None) a debt of this year.
+#[tauri::command]
+fn put_payable(dir: String, year: i32, id: Option<String>, payable: Option<Value>) -> R {
+    let new = payable.map(parse).transpose()?;
+    folder(&dir)?.put_payable(year, id.as_deref(), new).map_err(err)?;
+    Ok(json!(null))
+}
+
+/// Add or delete (transfer None) a transfer between members.
+#[tauri::command]
+fn put_transfer(dir: String, year: i32, index: Option<usize>, original: Option<Value>, transfer: Option<Value>) -> R {
+    let at = match (index, original) {
+        (Some(i), Some(o)) => Some((i, parse(o)?)),
+        _ => None,
+    };
+    let new = transfer.map(parse).transpose()?;
+    folder(&dir)?.put_transfer(year, at, new).map_err(err)?;
     Ok(json!(null))
 }
 
@@ -258,7 +327,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx])
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx, put_entry, put_payable, put_transfer])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -308,5 +377,39 @@ mod tests {
         assert_eq!(super::summary(dir.into(), 2025).unwrap()["letterhead"], lh);
         lh["letters"]["call"] = "{inconnu}".into();
         assert!(super::set_letterhead(dir.into(), 2025, lh).is_err());
+    }
+
+    #[test]
+    fn bank_line_round_trip_through_the_screen() {
+        let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/asl");
+        if !std::path::Path::new(src).join("association.toml").exists() {
+            return;
+        }
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/test-app-entries");
+        let _ = std::fs::remove_dir_all(dir);
+        std::fs::create_dir_all(dir).unwrap();
+        for f in ["association.toml", "2025.json"] {
+            std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
+        }
+        let s = super::summary(dir.into(), 2025).unwrap();
+        let line = &s["entries"][0];
+        let (idx, raw) = (line["idx"].as_u64().map(|i| i as usize), line["raw"].clone());
+        // unassign it (as the screen sends it), then the year shows one line to assign
+        let mut e = raw.clone();
+        for k in ["member", "category", "settles"] {
+            e.as_object_mut().unwrap().remove(k);
+        }
+        super::put_entry(dir.into(), 2025, idx, Some(raw.clone()), Some(e.clone())).unwrap();
+        assert_eq!(super::summary(dir.into(), 2025).unwrap()["todo"], 1);
+        // the old screen copy is now stale
+        assert!(super::put_entry(dir.into(), 2025, idx, Some(raw.clone()), None).is_err());
+        // put it back: the year is as before
+        super::put_entry(dir.into(), 2025, idx, Some(e), Some(raw)).unwrap();
+        assert_eq!(super::summary(dir.into(), 2025).unwrap()["cards"], s["cards"]);
+        // a debt of this year, from the screen
+        let p = serde_json::json!({ "id": "", "label": "Neige", "category": s["options"]["categories"][0]["id"], "exercice": 2025, "amount": "3000.00" });
+        super::put_payable(dir.into(), 2025, None, Some(p)).unwrap();
+        let after = super::summary(dir.into(), 2025).unwrap();
+        assert!(after["payables"].as_array().unwrap().iter().any(|p| p["label"] == "Neige" && p["editable"] == true));
     }
 }

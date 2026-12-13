@@ -1,0 +1,160 @@
+// Editing a year (open years only): bank lines, this year's debts, transfers between members.
+// Each change goes through a Rust command that validates it and refuses stale edits.
+
+let Y = null; // summary currently shown
+let editing = null; // bank line being edited: null, "new" or its index in the year file
+
+const today = () => new Date().toISOString().slice(0, 10);
+const isoDate = (fr) => fr.split("/").reverse().join("-"); // dd/mm/yyyy → yyyy-mm-dd
+const fixed = (n) => (Math.round(n * 100) / 100).toFixed(2);
+
+// --- bank lines
+function assignSelect(s, e = {}) {
+  const o = s.options;
+  const opt = (v, label, sel) => `<option value="${esc(v)}" ${sel ? "selected" : ""}>${esc(label)}</option>`;
+  return `<select data-f="assign" aria-label="Affectation">
+    ${opt("", "— à affecter —", !e.member && !e.category && !e.settles)}
+    <optgroup label="Versement d'un propriétaire">${o.members.map((m) => opt(`m:${m.id}`, m.name, e.member === m.id)).join("")}</optgroup>
+    <optgroup label="Dépense de l'exercice">${o.categories.map((c) => opt(`c:${c.id}`, c.label, e.category === c.id)).join("")}</optgroup>
+    ${o.debts.length ? `<optgroup label="Règlement d'une dette reportée">${o.debts.map((p) =>
+      opt(`p:${p.id}`, `${p.label} (${p.exercice}, ${money(p.amount)})`, e.settles === p.id)).join("")}</optgroup>` : ""}
+  </select>`;
+}
+
+function entryForm(s, line) {
+  const e = line?.raw ?? { date: today(), label: "", amount: "-0" };
+  const amount = Math.abs(Number(e.amount));
+  return `<tr class="editing" data-idx="${line ? line.idx : ""}">
+    <td><input type="date" data-f="date" value="${e.date}" min="${s.year}-01-01" max="${s.year}-12-31"></td>
+    <td><input data-f="label" value="${esc(e.label)}" placeholder="Libellé"></td>
+    <td>${assignSelect(s, e)}</td>
+    <td class="n"><select data-f="sign" aria-label="Sens"><option value="-1" ${Number(e.amount) <= 0 ? "selected" : ""}>Sortie</option>
+      <option value="1" ${Number(e.amount) > 0 ? "selected" : ""}>Entrée</option></select>
+      <input class="amount" data-f="amount" value="${amount ? fixed(amount).replace(".", ",") : ""}" placeholder="0,00"></td>
+    <td class="actions"><button data-ed="entry-save" class="primary">Enregistrer</button><button data-ed="cancel">Annuler</button></td>
+  </tr>`;
+}
+
+function entriesPanel(s) {
+  Y = s;
+  const edit = !s.closed;
+  const row = (e) => editing === e.idx ? entryForm(s, e) : `<tr class="${e.todo ? "todo" : ""}">
+    <td>${e.date}</td><td>${esc(e.label)}</td>
+    <td>${e.todo ? `<strong>À affecter</strong>${e.note ? ` <small>(${esc(e.note)})</small>` : ""}` : esc(e.what)}</td>
+    <td class="n">${bal(e.amount)}</td>
+    <td class="actions">${edit ? `<button data-ed="entry-edit" data-idx="${e.idx}">${e.todo ? "Affecter" : "Modifier"}</button>
+      <button data-ed="entry-del" data-idx="${e.idx}" title="Supprimer">✕</button>` : ""}</td></tr>`;
+  return `${edit ? `<div class="budgetform">
+      ${s.todo ? `<span class="warn">${s.todo} opération(s) à affecter : à régler avant la clôture.</span>` : `<span class="hint">Opérations importées ou saisies à la main.</span>`}
+      <span class="spacer"></span><button data-ed="entry-new">+ Ajouter une opération</button></div>` : ""}
+    <table class="form"><thead><tr><th>Date</th><th>Libellé</th><th>Affectation</th><th class="n">Montant</th><th></th></tr></thead>
+    <tbody>${editing === "new" ? entryForm(s, null) : ""}${s.entries.map(row).join("")}</tbody></table>`;
+}
+
+function readEntry(tr, line) {
+  const f = (k) => tr.querySelector(`[data-f=${k}]`).value;
+  const amount = num(f("amount"));
+  if (!f("date")) throw "Date à indiquer.";
+  if (!amount) throw "Montant à indiquer.";
+  const e = { date: f("date"), label: f("label").trim(), amount: fixed(Number(f("sign")) * Math.abs(amount)) };
+  const [k, id] = f("assign").split(/:(.*)/);
+  if (k === "m") e.member = id;
+  else if (k === "c") e.category = id;
+  else if (k === "p") e.settles = id;
+  else if (line?.raw.note) e.note = line.raw.note; // still unassigned: keep the import note
+  return e;
+}
+
+// --- debts of this year (carried ones are read-only)
+function payablesPanel(s) {
+  const edit = !s.closed;
+  const cats = (v) => s.options.categories.map((c) => `<option value="${esc(c.id)}" ${c.id === v ? "selected" : ""}>${esc(c.label)}</option>`).join("");
+  const row = (p) => p.editable && edit ? `<tr data-id="${esc(p.id)}">
+      <td><input data-f="label" value="${esc(p.label)}"></td><td><select data-f="category">${cats(p.category)}</select></td>
+      <td class="n">${p.exercice}</td><td class="n"><input class="amount" data-f="amount" value="${fixed(Number(p.amount)).replace(".", ",")}"></td>
+      <td class="actions"><button data-ed="pay-save">Enregistrer</button><button data-ed="pay-del" title="Supprimer">✕</button></td></tr>`
+    : `<tr><td>${esc(p.label)}</td><td>${esc(p.category_label)}</td><td class="n">${p.exercice}${p.exercice < s.year ? " <small class=\"hint\">(reportée)</small>" : ""}</td>
+      <td class="n">${money(p.amount)}</td><td></td></tr>`;
+  return `${edit ? `<div class="budgetform"><span class="hint">Dépenses de ${s.year} non payées à la clôture (facture pas encore reçue, estimation du déneigement…).
+      Elles comptent dans le réalisé de ${s.year} ; leur règlement se fera depuis une opération bancaire de l'exercice suivant.</span></div>` : ""}
+    <table class="form"><thead><tr><th>Libellé</th><th>Poste</th><th class="n">Exercice</th><th class="n">Montant</th><th></th></tr></thead>
+    <tbody>${s.payables.map(row).join("") || `<tr><td colspan="5" class="hint">Aucune dette en attente de règlement.</td></tr>`}
+    ${edit ? `<tr data-id="" class="new"><td><input data-f="label" placeholder="Nouvelle dette (ex. Déneigement ${s.year}-${s.year + 1})"></td>
+      <td><select data-f="category">${cats(null)}</select></td><td class="n">${s.year}</td>
+      <td class="n"><input class="amount" data-f="amount" placeholder="0,00"></td><td class="actions"><button data-ed="pay-add">Ajouter</button></td></tr>` : ""}
+    </tbody></table>`;
+}
+
+function readPayable(tr) {
+  const f = (k) => tr.querySelector(`[data-f=${k}]`).value;
+  if (!f("label").trim()) throw "Libellé à indiquer.";
+  if (!(num(f("amount")) > 0)) throw "Montant à indiquer.";
+  return { id: "", label: f("label").trim(), category: f("category"), exercice: Y.year, amount: fixed(num(f("amount"))) };
+}
+
+// --- transfers between members (under the owners table)
+function transfersPanel(s) {
+  const edit = !s.closed;
+  if (!edit && !s.transfers.length) return "";
+  const members = s.options.members.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
+  return `<h2>Transferts entre propriétaires</h2>
+    <p class="hint">Un montant passe du compte d'un propriétaire à celui d'un autre, sans passer par la banque (ex. reprise du solde du vendeur par l'acheteur).</p>
+    <table class="form"><thead><tr><th>Date</th><th>Libellé</th><th>Du compte de</th><th>Au compte de</th><th class="n">Montant</th><th></th></tr></thead>
+    <tbody>${s.transfers.map((t) => `<tr><td>${t.date}</td><td>${esc(t.label)}</td><td>${esc(t.from)}</td><td>${esc(t.to)}</td>
+      <td class="n">${money(t.amount)}</td><td class="actions">${edit ? `<button data-ed="tr-del" data-idx="${t.idx}" title="Supprimer">✕</button>` : ""}</td></tr>`).join("")}
+    ${edit ? `<tr class="new"><td><input type="date" data-f="date" value="${today().startsWith(String(s.year)) ? today() : `${s.year}-12-31`}"></td>
+      <td><input data-f="label" placeholder="Libellé"></td><td><select data-f="from">${members}</select></td><td><select data-f="to">${members}</select></td>
+      <td class="n"><input class="amount" data-f="amount" placeholder="0,00"></td><td class="actions"><button data-ed="tr-add">Ajouter</button></td></tr>` : ""}
+    </tbody></table>`;
+}
+
+// --- actions
+$("main").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("[data-ed]");
+  if (!b || !Y) return;
+  const year = Y.year, tr = b.closest("tr");
+  const line = (idx) => Y.entries.find((e) => e.idx === Number(idx));
+  const call = async (cmd, args, msg) => {
+    await invoke(cmd, { dir, year, ...args });
+    editing = null;
+    await show(`<div class="alert ok">${msg}</div>`);
+  };
+  try {
+    switch (b.dataset.ed) {
+      case "entry-new": editing = "new"; break;
+      case "entry-edit": editing = Number(b.dataset.idx); break;
+      case "cancel": editing = null; break;
+      case "entry-save": {
+        const old = tr.dataset.idx === "" ? null : line(tr.dataset.idx);
+        return call("put_entry", { index: old?.idx ?? null, original: old?.raw ?? null, entry: readEntry(tr, old) }, "Opération enregistrée.");
+      }
+      case "entry-del": {
+        const old = line(b.dataset.idx);
+        if (!(await window.__TAURI__.dialog.ask(`Supprimer l'opération « ${old.label} » (${old.date}) ?`, { title: "Suppression" }))) return;
+        return call("put_entry", { index: old.idx, original: old.raw, entry: null }, "Opération supprimée.");
+      }
+      case "pay-add": return call("put_payable", { id: null, payable: readPayable(tr) }, "Dette ajoutée.");
+      case "pay-save": return call("put_payable", { id: tr.dataset.id, payable: readPayable(tr) }, "Dette enregistrée.");
+      case "pay-del": return call("put_payable", { id: tr.dataset.id, payable: null }, "Dette supprimée.");
+      case "tr-add": {
+        const f = (k) => tr.querySelector(`[data-f=${k}]`).value;
+        if (!(num(f("amount")) > 0)) throw "Montant à indiquer.";
+        const t = { date: f("date"), label: f("label").trim() || "Transfert", from: f("from"), to: f("to"), amount: fixed(num(f("amount"))) };
+        return call("put_transfer", { index: null, original: null, transfer: t }, "Transfert ajouté.");
+      }
+      case "tr-del": {
+        const t = Y.transfers.find((x) => x.idx === Number(b.dataset.idx));
+        return call("put_transfer", { index: t.idx, original: t.raw, transfer: null }, "Transfert supprimé.");
+      }
+      default: return;
+    }
+    $("p-entries").innerHTML = entriesPanel(Y);
+    $("p-entries").querySelector("[data-f=label], [data-f=assign]")?.focus();
+  } catch (e) {
+    const box = document.createElement("div");
+    box.className = "alert edit-error";
+    box.innerHTML = String(e).split("\n").map(esc).join("<br>");
+    document.querySelector(".edit-error")?.remove();
+    b.closest("section")?.prepend(box);
+  }
+});
