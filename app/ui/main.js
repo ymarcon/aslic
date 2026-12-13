@@ -19,7 +19,10 @@ async function openDir(d, keep = null, notice = "") {
     localStorage.setItem("dir", d);
     $("name").textContent = a.name;
     $("year").innerHTML = a.years.map((y) => `<option>${y}</option>`).join("");
-    $("year").value = keep && a.years.includes(keep) ? keep : a.current;
+    // year shown: the one asked for, else the last one selected in this folder, else the oldest open one
+    const saved = Number(localStorage.getItem(`year:${d}`));
+    $("year").value = [keep, saved].find((y) => y && a.years.includes(y)) ?? a.current;
+    localStorage.setItem(`year:${d}`, $("year").value);
     for (const b of ["year", "import", "calls", "statements", "xlsx", "assoc"]) $(b).hidden = false;
     await show(notice);
   } catch (e) {
@@ -284,7 +287,7 @@ $("open").onclick = async () => {
   const d = await open({ directory: true, title: "Dossier de l'association" });
   if (d) openDir(d);
 };
-$("year").onchange = () => { editing = null; show(); };
+$("year").onchange = () => { editing = null; localStorage.setItem(`year:${dir}`, $("year").value); show(); };
 $("assoc").onclick = () => openSettings();
 $("xlsx").onclick = async () => {
   try {
