@@ -79,3 +79,14 @@ th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
 .suggest button { padding: .1rem .5rem; margin-left: .3rem; }
 .debts:not([hidden]) { margin-top: .3rem; display: grid; gap: .15rem; font-size: .92em; }
 .debts label { display: flex; gap: .3rem; align-items: baseline; }
+.filters { display: flex; gap: .5rem; align-items: center; margin: .5rem 0; flex-wrap: wrap; }
+.filters input[type=search] { flex: 1; min-width: 14rem; padding: .35rem .5rem; }
+.ef-what { position: relative; }
+.ef-what summary { cursor: pointer; padding: .35rem .6rem; border: 1px solid #ccd; border-radius: 6px; background: #fff; list-style: none; white-space: nowrap; }
+.ef-what summary::after { content: " ▾"; }
+.ef-list { position: absolute; z-index: 10; margin-top: .25rem; min-width: 18rem; max-height: 60vh; overflow: auto;
+  background: #fff; border: 1px solid #ccd; border-radius: 6px; box-shadow: 0 4px 16px #0002; padding: .4rem .6rem; display: grid; gap: .2rem; }
+.ef-list label { display: flex; gap: .4rem; align-items: baseline; white-space: nowrap; }
+.ef-list small { margin-left: auto; color: #889; }
+tfoot td { border-top: 2px solid #ccd; font-size: .95em; vertical-align: top; }
+tfoot td.n div { white-space: nowrap; }

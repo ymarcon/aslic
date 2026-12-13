@@ -43,10 +43,54 @@ function entryForm(s, line) {
   </tr>`;
 }
 
+// filters of the bank lines, kept while the screen is redrawn
+let filterText = "";
+const filterWhat = new Set();
+const TODO = "À affecter";
+const whatOf = (e) => (e.todo ? TODO : e.what);
+const plain = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function shown(e) {
+  if (filterWhat.size && !filterWhat.has(whatOf(e))) return false;
+  // every word typed must appear somewhere: date, description, assignment, note, amount (1489,40 or 1 489,40)
+  const hay = plain([e.date, e.label, whatOf(e), e.note ?? "", e.amount, money(e.amount), money(e.amount).replace(/\s/g, "")].join(" "));
+  return plain(filterText).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+function entriesTotals(s) {
+  const rows = s.entries.filter(shown);
+  const credit = rows.reduce((t, e) => t + Math.max(Number(e.amount), 0), 0);
+  const debit = rows.reduce((t, e) => t + Math.min(Number(e.amount), 0), 0);
+  return `<tr><td colspan="3">${rows.length === s.entries.length ? `${rows.length} opération(s)` : `${rows.length} opération(s) affichée(s) sur ${s.entries.length}`}</td>
+    <td class="n"><div>Crédits ${bal(fixed(credit))}</div><div>Débits ${bal(fixed(debit))}</div><div><b>Solde ${bal(fixed(credit + debit))}</b></div></td><td></td></tr>`;
+}
+const whatLabel = () => (filterWhat.size ? `Affectation : ${filterWhat.size === 1 ? [...filterWhat][0] : `${filterWhat.size} choisies`}` : "Affectation : toutes");
+// redraw only what the filters change (typing keeps the focus)
+function filterEntries() {
+  document.querySelectorAll("tr[data-row]").forEach((tr) => (tr.hidden = !shown(Y.entries.find((e) => e.idx === Number(tr.dataset.row)))));
+  const foot = document.querySelector("#entries-foot");
+  if (foot) foot.innerHTML = entriesTotals(Y);
+  const sum = document.querySelector(".ef-what summary");
+  if (sum) sum.textContent = whatLabel();
+  const reset = document.querySelector("[data-ed=ef-reset]");
+  if (reset) reset.hidden = !filterText && !filterWhat.size;
+}
+function entriesFilters(s) {
+  const count = new Map();
+  for (const e of s.entries) count.set(whatOf(e), (count.get(whatOf(e)) ?? 0) + 1);
+  for (const w of filterWhat) if (!count.has(w)) count.set(w, 0); // chosen in another year: can still be unticked
+  const names = [...count.keys()].sort((a, b) => (a === TODO ? -1 : b === TODO ? 1 : a.localeCompare(b, "fr")));
+  return `<div class="filters">
+    <input type="search" id="ef-text" placeholder="Rechercher (libellé, date, montant…)" value="${esc(filterText)}" aria-label="Rechercher">
+    <details class="ef-what"><summary>${esc(whatLabel())}</summary><div class="ef-list">
+      ${names.map((w) => `<label><input type="checkbox" data-ef="${esc(w)}" ${filterWhat.has(w) ? "checked" : ""}> ${esc(w)} <small>${count.get(w)}</small></label>`).join("")}
+    </div></details>
+    <button data-ed="ef-reset" ${filterText || filterWhat.size ? "" : "hidden"}>Effacer les filtres</button>
+  </div>`;
+}
+
 function entriesPanel(s) {
   Y = s;
   const edit = !s.closed;
-  const row = (e) => editing === e.idx ? entryForm(s, e) : `<tr class="${e.todo ? "todo" : ""}">
+  const row = (e) => editing === e.idx ? entryForm(s, e) : `<tr class="${e.todo ? "todo" : ""}" data-row="${e.idx}" ${shown(e) ? "" : "hidden"}>
     <td>${e.date}</td><td>${esc(e.label)}</td>
     <td>${e.todo ? `<strong>À affecter</strong>${e.note ? ` <small>(${esc(e.note)})</small>` : ""}${e.suggest && edit ? `
       <div class="suggest">Suggestion : <b>${esc(e.suggest.label)}</b> <small>${esc(e.suggest.why)}</small>
@@ -59,8 +103,10 @@ function entriesPanel(s) {
       <span class="spacer"></span>
       ${s.entries.filter((e) => e.todo && e.suggest).length > 1 ? `<button data-ed="accept-all">Accepter les ${s.entries.filter((e) => e.todo && e.suggest).length} suggestions</button>` : ""}
       <button data-ed="entry-new">+ Ajouter une opération</button></div>` : ""}
+    ${entriesFilters(s)}
     <table class="form"><thead><tr><th>Date</th><th>Libellé</th><th>Affectation</th><th class="n">Montant</th><th></th></tr></thead>
-    <tbody>${editing === "new" ? entryForm(s, null) : ""}${s.entries.map(row).join("")}</tbody></table>`;
+    <tbody>${editing === "new" ? entryForm(s, null) : ""}${s.entries.map(row).join("")}</tbody>
+    <tfoot id="entries-foot">${entriesTotals(s)}</tfoot></table>`;
 }
 
 function readEntry(tr, line) {
@@ -126,7 +172,21 @@ function transfersPanel(s) {
 }
 
 // --- actions
+// the affectation list closes on a click elsewhere
+document.addEventListener("click", (ev) => {
+  const open = document.querySelector(".ef-what[open]");
+  if (open && !open.contains(ev.target)) open.open = false;
+});
+$("main").addEventListener("input", (ev) => {
+  if (ev.target.id !== "ef-text") return;
+  filterText = ev.target.value;
+  filterEntries();
+});
 $("main").addEventListener("change", (ev) => {
+  if (ev.target.matches("[data-ef]")) {
+    filterWhat[ev.target.checked ? "add" : "delete"](ev.target.dataset.ef);
+    filterEntries();
+  }
   if (ev.target.matches("[data-f=assign]")) ev.target.nextElementSibling.hidden = ev.target.value !== "p*";
 });
 $("main").addEventListener("click", async (ev) => {
@@ -141,6 +201,12 @@ $("main").addEventListener("click", async (ev) => {
   };
   try {
     switch (b.dataset.ed) {
+      case "ef-reset":
+        filterText = "";
+        filterWhat.clear();
+        $("ef-text").value = "";
+        document.querySelectorAll("[data-ef]").forEach((c) => (c.checked = false));
+        return filterEntries();
       case "entry-new": editing = "new"; break;
       case "entry-edit": editing = Number(b.dataset.idx); break;
       case "cancel": editing = null; break;
