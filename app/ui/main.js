@@ -64,6 +64,7 @@ async function show(notice = "") {
     $("main").innerHTML = notice + `<div class="alert">Les comptes ${s.year ?? ""} contiennent des erreurs :<ul>${s.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul></div>`;
     return;
   }
+  const assigned = new Set(s.entries.map((e) => e.raw.member)); // owners with at least one bank line
   const tr = s.members.some((m) => Number(m.transfers) !== 0); // show the column only when used
   const gapMoved = Math.abs(Number(s.gap) - Number(s.gap_opening)) >= 0.005;
   $("main").innerHTML = notice + `
@@ -86,7 +87,7 @@ async function show(notice = "") {
     <section id="p-members" role="tabpanel"><table>
       <thead><tr><th>Propriétaire</th><th class="n">Millièmes</th><th class="n">Solde au 1er janv.</th><th class="n">Versé</th>${tr ? `<th class="n">Transferts</th>` : ""}
         <th class="n">Appel ${s.year}</th><th class="n">Reste à payer</th><th class="n">Quote-part réalisée</th><th class="n">Solde fin d'exercice</th></tr></thead>
-      <tbody>${s.members.map((m) => `<tr><td>${esc(m.name)}</td><td class="n">${Number(m.permille) ? m.permille : "—"}</td><td class="n">${bal(m.opening)}</td>
+      <tbody>${s.members.map((m) => `<tr${assigned.has(m.id) ? "" : ` class="todo" title="Aucune opération bancaire affectée à ce propriétaire"`}><td>${esc(m.name)}</td><td class="n">${Number(m.permille) ? m.permille : "—"}</td><td class="n">${bal(m.opening)}</td>
         <td class="n">${money(m.paid)}</td>${tr ? `<td class="n">${bal(m.transfers)}</td>` : ""}<td class="n">${money(m.call)}</td><td class="n ${Number(m.due) > 0 ? "neg" : ""}">${money(m.due)}</td>
         <td class="n">${money(m.charge)}</td><td class="n">${bal(m.closing)}</td></tr>`).join("")}</tbody>
       <tfoot><tr><td>Total</td><td></td><td class="n">${money(sum(s.members, "opening"))}</td><td class="n">${money(sum(s.members, "paid"))}</td>${tr ? `<td class="n">${money(sum(s.members, "transfers"))}</td>` : ""}
