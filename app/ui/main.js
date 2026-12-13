@@ -46,8 +46,8 @@ async function show(notice = "") {
       ${gapMoved ? ` au lieu de ${money(s.gap_opening)} au 1er janvier : une opération manque ou est mal saisie.` : " (inchangé depuis le 1er janvier)."}
     </div>
 
-    <h2>Propriétaires</h2>
-    <table>
+    ${tabBar(s)}
+    <section id="p-members" role="tabpanel"><table>
       <thead><tr><th>Propriétaire</th><th class="n">Millièmes</th><th class="n">Solde au 1er janv.</th><th class="n">Versé</th>${tr ? `<th class="n">Transferts</th>` : ""}
         <th class="n">Appel ${s.year}</th><th class="n">Reste à payer</th><th class="n">Quote-part réalisée</th><th class="n">Solde fin d'exercice</th></tr></thead>
       <tbody>${s.members.map((m) => `<tr><td>${esc(m.name)}</td><td class="n">${Number(m.permille) ? m.permille : "—"}</td><td class="n">${bal(m.opening)}</td>
@@ -56,26 +56,56 @@ async function show(notice = "") {
       <tfoot><tr><td>Total</td><td></td><td class="n">${money(sum(s.members, "opening"))}</td><td class="n">${money(sum(s.members, "paid"))}</td>${tr ? `<td class="n">${money(sum(s.members, "transfers"))}</td>` : ""}
         <td class="n">${money(sum(s.members, "call"))}</td><td class="n">${money(sum(s.members, "due"))}</td>
         <td class="n">${money(sum(s.members, "charge"))}</td><td class="n">${money(sum(s.members, "closing"))}</td></tr></tfoot>
-    </table>
+    </table></section>
 
-    <h2>Dépenses : budget et réalisé</h2>
-    <table>
+    <section id="p-expenses" role="tabpanel"><table>
       <thead><tr><th>Poste</th><th class="n">Budget</th><th class="n">Réalisé</th><th class="n">Écart</th></tr></thead>
       <tbody>${groups(s.categories)}</tbody>
       <tfoot><tr><td>Total</td><td class="n">${money(s.budget_total)}</td><td class="n">${money(s.realized_total)}</td>
         <td class="n">${bal(Number(s.budget_total) - Number(s.realized_total))}</td></tr></tfoot>
-    </table>
+    </table></section>
 
-    <h2>Dettes en attente de règlement</h2>
+    <section id="p-payables" role="tabpanel">
     ${s.payables.length ? `<table><thead><tr><th>Libellé</th><th class="n">Exercice</th><th class="n">Montant</th></tr></thead>
       <tbody>${s.payables.map((p) => `<tr><td>${esc(p.label)}</td><td class="n">${p.exercice}</td><td class="n">${money(p.amount)}</td></tr>`).join("")}</tbody></table>`
-      : `<p class="empty">Aucune.</p>`}
+      : `<p class="empty">Aucune dette en attente de règlement.</p>`}
+    </section>
 
-    <details><summary>Opérations bancaires (${s.entries.length})</summary>
+    <section id="p-entries" role="tabpanel">
       <table><thead><tr><th>Date</th><th>Libellé</th><th>Affectation</th><th class="n">Montant</th></tr></thead>
       <tbody>${s.entries.map((e) => `<tr><td>${e.date}</td><td>${esc(e.label)}</td><td>${esc(e.what)}</td><td class="n">${bal(e.amount)}</td></tr>`).join("")}</tbody></table>
-    </details>`;
+    </section>`;
+  selectTab(tab);
 }
+
+// --- tabs (the selected one survives refreshes and restarts)
+const TABS = [
+  ["members", "Propriétaires", (s) => s.members.length],
+  ["expenses", "Dépenses", null],
+  ["payables", "Dettes", (s) => s.payables.length],
+  ["entries", "Opérations bancaires", (s) => s.entries.length],
+];
+let tab = localStorage.getItem("tab") || "members";
+
+function tabBar(s) {
+  return `<nav class="tabs" role="tablist">${TABS.map(([id, label, count]) =>
+    `<button role="tab" id="t-${id}" aria-controls="p-${id}" data-tab="${id}">${label}${count ? ` <span class="count">${count(s)}</span>` : ""}</button>`).join("")}</nav>`;
+}
+
+function selectTab(id) {
+  if (!TABS.some(([t]) => t === id)) id = "members";
+  tab = id;
+  localStorage.setItem("tab", id);
+  for (const [t] of TABS) {
+    $(`t-${t}`).setAttribute("aria-selected", t === id);
+    $(`p-${t}`).hidden = t !== id;
+  }
+}
+
+$("main").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-tab]");
+  if (b) selectTab(b.dataset.tab);
+});
 
 function groups(cats) {
   let html = "";
