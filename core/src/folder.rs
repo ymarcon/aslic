@@ -104,7 +104,20 @@ impl Folder {
         }
         let y = self.year(year)?;
         let c = compta::close(&self.assoc, &y)?;
-        compta::next_year(&y, &c, y.budget.clone()).save(&self.path(year + 1))
+        let mut next = compta::next_year(&y, &c, y.budget.clone());
+        next.letterhead = Some(y.letterhead(&self.assoc)); // same texts to start with
+        next.save(&self.path(year + 1))
+    }
+
+    /// Association details and letter texts of `year` (open years only).
+    pub fn set_letterhead(&self, year: i32, lh: Letterhead) -> Result<()> {
+        let errs = lh.validate();
+        if !errs.is_empty() {
+            bail!("{}", errs.join("\n"));
+        }
+        let mut y = self.year(year)?;
+        y.letterhead = Some(lh);
+        self.save(&y)
     }
 
     /// Budget (draft or voted) and date of the general assembly that voted it.

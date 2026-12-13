@@ -47,3 +47,10 @@ textarea { font: inherit; padding: .25rem .4rem; border: 1px solid var(--line); 
 select:disabled, input:disabled { background: #f3f5f7; color: var(--muted); }
 input.small { width: 4.5rem; }
 label.seg { white-space: nowrap; margin-right: .4rem; }
+.letters { display: grid; grid-template-columns: 1fr 2fr; gap: 1rem; align-items: start; }
+.letters fieldset { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: .5rem 1rem 1rem; margin: 0; }
+.letters legend { font-weight: 600; padding: 0 .3rem; }
+label.field { display: flex; flex-direction: column; gap: .2rem; margin-top: .6rem; }
+label.field span { font-size: .85rem; color: var(--muted); }
+label.field textarea, label.field input { width: 100%; }
+textarea[readonly], input[readonly] { background: #f3f5f7; }

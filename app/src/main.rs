@@ -103,6 +103,8 @@ fn summary(dir: String, year: i32) -> R {
         "has_next": f.try_year(year + 1).map_err(err)?.is_some(),
         "next_closed": f.try_year(year + 1).map_err(err)?.is_some_and(|n| n.closed),
         "provisional": f.provisional(year).map_err(err)?,
+        "letterhead": y.letterhead(a),
+        "placeholders": aslic_core::model::PLACEHOLDERS,
         "errors": [],
         "bank_opening": y.opening.bank,
         "bank": c.bank,
@@ -178,6 +180,36 @@ fn set_budget(dir: String, year: i32, budget: BTreeMap<String, String>, ag_date:
     Ok(json!(null))
 }
 
+/// Association details and letter texts of one year.
+#[tauri::command]
+fn set_letterhead(dir: String, year: i32, letterhead: Value) -> R {
+    let lh = serde_json::from_value(letterhead).map_err(|e| format!("données invalides : {e}"))?;
+    folder(&dir)?.set_letterhead(year, lh).map_err(err)?;
+    Ok(json!(null))
+}
+
+/// One letter for the first member with a share, opened in the PDF viewer.
+/// Uses the saved texts: save before previewing.
+#[tauri::command]
+fn preview_letter(dir: String, year: i32, kind: String) -> R {
+    let f = folder(&dir)?;
+    let y = f.year(year).map_err(err)?;
+    let member = compta::shares(&f.assoc, year).map_err(err)?.into_keys().next().ok_or("aucun propriétaire")?;
+    let today = chrono::Local::now().date_naive();
+    let data = match kind.as_str() {
+        "call" => letters::call_data(&f.assoc, &y, &member, today),
+        _ => letters::statement_data(&f.assoc, &y, &member, today, f.provisional(year).map_err(err)?),
+    }
+    .map_err(err)?;
+    let pdf = letters::render(&[data]).map_err(err)?.remove(0);
+    let out = f.dir.join("courriers").join(year.to_string());
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let file = out.join(format!("apercu-{}.pdf", if kind == "call" { "appel" } else { "arrete" }));
+    std::fs::write(&file, pdf).map_err(|e| e.to_string())?;
+    let _ = tauri_plugin_opener::open_path(&file, None::<&str>);
+    Ok(json!({ "file": file }))
+}
+
 /// Association rules for the settings screen, with how each share table is used.
 #[tauri::command]
 fn get_assoc(dir: String) -> R {
@@ -214,7 +246,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares])
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -256,5 +288,13 @@ mod tests {
         assert_eq!(before["members"], after["members"], "same figures after a save");
         let pm = super::preview_shares(super::get_assoc(dir.into()).unwrap()["assoc"]["share_tables"][0].clone()).unwrap();
         assert_eq!(pm.as_object().unwrap().len(), 17);
+
+        // letter texts of the year, as the Courriers tab edits them
+        let mut lh = super::summary(dir.into(), 2025).unwrap()["letterhead"].clone();
+        lh["letters"]["signature"] = "Nouveau président".into();
+        super::set_letterhead(dir.into(), 2025, lh.clone()).unwrap();
+        assert_eq!(super::summary(dir.into(), 2025).unwrap()["letterhead"], lh);
+        lh["letters"]["call"] = "{inconnu}".into();
+        assert!(super::set_letterhead(dir.into(), 2025, lh).is_err());
     }
 }

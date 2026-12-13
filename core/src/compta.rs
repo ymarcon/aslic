@@ -221,6 +221,7 @@ pub fn next_year(y: &Year, c: &Closing, budget: BTreeMap<CategoryId, Money>) -> 
         entries: vec![],
         payables: vec![],
         transfers: vec![],
+        letterhead: y.letterhead.clone(),
     }
 }
 

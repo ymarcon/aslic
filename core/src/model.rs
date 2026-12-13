@@ -24,7 +24,7 @@ pub struct Association {
 }
 
 /// Texts of the letters. Placeholders: {annee}, {annee_precedente}, {date_ag}.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Letters {
     /// Body of the call for payment.
     pub call: String,
@@ -83,6 +83,48 @@ pub struct Category {
     pub group: String,
 }
 
+/// What a year's letters are signed and headed with: association details and letter texts.
+/// Kept per year (the president, hence the address and signature, may change).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Letterhead {
+    pub name: String,
+    pub address: String,
+    pub city: String,
+    pub letters: Letters,
+}
+
+pub const PLACEHOLDERS: [&str; 3] = ["{annee}", "{annee_precedente}", "{date_ag}"];
+
+impl Letterhead {
+    pub fn validate(&self) -> Vec<String> {
+        let mut errs = vec![];
+        let l = &self.letters;
+        for (what, v) in [
+            ("nom de l'association", &self.name),
+            ("ville", &self.city),
+            ("texte de l'appel", &l.call),
+            ("modalités de paiement", &l.payment),
+            ("signature", &l.signature),
+        ] {
+            if v.trim().is_empty() {
+                errs.push(format!("{what} : à renseigner"));
+            }
+        }
+        let texts = [("texte de l'appel", &l.call), ("modalités de paiement", &l.payment), ("signature", &l.signature)];
+        for (what, t) in texts.into_iter().chain(l.variants.iter().map(|(k, v)| (k.as_str(), v))) {
+            let mut rest = t.as_str();
+            while let Some(i) = rest.find('{') {
+                let end = rest[i..].find('}').map(|j| i + j + 1).unwrap_or(rest.len());
+                if !PLACEHOLDERS.contains(&&rest[i..end]) {
+                    errs.push(format!("{what} : « {} » inconnu (possibles : {})", &rest[i..end], PLACEHOLDERS.join(", ")));
+                }
+                rest = &rest[end..];
+            }
+        }
+        errs
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Year {
     pub year: i32,
@@ -105,6 +147,9 @@ pub struct Year {
     /// (e.g. seller's credit passed to the buyer at a sale).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub transfers: Vec<Transfer>,
+    /// Letter details and texts for this year; absent = those of association.toml.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub letterhead: Option<Letterhead>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -178,6 +223,11 @@ impl Association {
     pub fn load(path: &Path) -> Result<Self> {
         let s = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
         toml::from_str(&s).with_context(|| path.display().to_string())
+    }
+
+    /// Default letterhead (years without their own).
+    pub fn letterhead(&self) -> Letterhead {
+        Letterhead { name: self.name.clone(), address: self.address.clone(), city: self.city.clone(), letters: self.letters.clone() }
     }
 
     /// Atomic write, like `Year::save`.
@@ -265,6 +315,10 @@ impl Association {
 }
 
 impl Year {
+    pub fn letterhead(&self, assoc: &Association) -> Letterhead {
+        self.letterhead.clone().unwrap_or_else(|| assoc.letterhead())
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let s = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
         serde_json::from_str(&s).with_context(|| path.display().to_string())

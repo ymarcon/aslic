@@ -351,3 +351,42 @@ fn association_edits_never_change_closed_years() {
     let errs = c.validate().join("\n");
     assert!(errs.contains("en double") && errs.contains("« Z » inconnu"), "{errs}");
 }
+
+#[test]
+fn letterhead_is_kept_per_year() {
+    use crate::folder::Folder;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-letterhead");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("association.toml"), SMALL).unwrap();
+    let y2025: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "ag_date": "2025-04-26",
+        "opening": { "bank": "0", "members": {} }, "budget": { "route": "100" },
+    }))
+    .unwrap();
+    y2025.save(&dir.join("2025.json")).unwrap();
+    let f = Folder::open(&dir).unwrap();
+    let on = chrono::NaiveDate::from_ymd_opt(2026, 5, 1).unwrap();
+    let sig = |y: i32| crate::letters::call_data(&f.assoc, &f.year(y).unwrap(), "K", on).unwrap()["doc"]["signature"].clone();
+
+    // a new year starts with the previous texts, then lives its own life
+    f.create_next(2025).unwrap();
+    assert_eq!(f.year(2026).unwrap().letterhead, Some(f.assoc.letterhead()));
+    let mut lh = f.year(2026).unwrap().letterhead(&f.assoc);
+    lh.letters.signature = "La nouvelle présidente".into();
+    lh.address = "9 place du Village".into();
+    f.set_letterhead(2026, lh.clone()).unwrap();
+    assert_eq!(sig(2026), serde_json::json!(["La nouvelle présidente"]));
+    assert_eq!(sig(2025), serde_json::json!(["Le président"]));
+    let d = crate::letters::call_data(&f.assoc, &f.year(2026).unwrap(), "K", on).unwrap();
+    assert_eq!(d["assoc"]["address"], serde_json::json!(["9 place du Village"]));
+
+    // checks: unknown placeholder, empty mandatory text, closed year
+    let mut bad = lh.clone();
+    bad.letters.call = "Appel {anne}".into();
+    bad.letters.signature = " ".into();
+    let e = f.set_letterhead(2026, bad).unwrap_err().to_string();
+    assert!(e.contains("{anne}") && e.contains("signature"), "{e}");
+    f.close_year(2025).unwrap();
+    assert!(f.set_letterhead(2025, lh).is_err());
+}

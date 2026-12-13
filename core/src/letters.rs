@@ -89,11 +89,11 @@ fn account(y: &Year, member: &str, last: (NaiveDate, String, Decimal)) -> (Vec<V
     (rows, debit, credit)
 }
 
-fn header(assoc: &Association, m: &Member, on: NaiveDate) -> Value {
+fn header(lh: &Letterhead, m: &Member, on: NaiveDate) -> Value {
     json!({
-        "assoc": { "name": assoc.name, "address": lines(&assoc.address) },
+        "assoc": { "name": lh.name, "address": lines(&lh.address) },
         "member": { "name": m.name, "address": lines(&m.address) },
-        "place_date": format!("{}, le {}", assoc.city, date(on)),
+        "place_date": format!("{}, le {}", lh.city, date(on)),
     })
 }
 
@@ -105,16 +105,17 @@ pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> 
     // no AG date yet: early call on the draft budget ("anticipation" text when there is one)
     let early = y.ag_date.is_none();
     let variant = if early { Some("anticipation") } else { m.letter.as_deref() };
-    let body = variant.and_then(|v| assoc.letters.variants.get(v)).unwrap_or(&assoc.letters.call);
+    let lh = y.letterhead(assoc);
+    let body = variant.and_then(|v| lh.letters.variants.get(v)).unwrap_or(&lh.letters.call);
     let (groups, total) = by_group(assoc, &y.budget);
     let (rows, debit, credit) = account(y, member, (on, format!("Appel de charges {}", y.year), call.share));
-    let mut d = header(assoc, m, on);
+    let mut d = header(&lh, m, on);
     let rest = credit - debit;
     d["doc"] = json!({
         "kind": "call",
         "title": if early { format!("APPEL DE CHARGES {} (PAR ANTICIPATION)", y.year) } else { format!("APPEL DE CHARGES {}", y.year) },
         "body": fill(body, y)?,
-        "signature": lines(&assoc.letters.signature),
+        "signature": lines(&lh.letters.signature),
         "groups_title": if early { "Répartition des charges (projet de budget)" } else { "Répartition des charges (budget voté)" },
         "groups": groups, "total": eur(total),
         "has_share": !call.permille.is_zero(),
@@ -123,7 +124,7 @@ pub fn call_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate) -> 
         "rows": rows, "debit": eur(debit), "credit": eur(credit),
         "result_label": if rest < Decimal::ZERO { "MONTANT À PAYER" } else { "Solde créditeur, rien à payer" },
         "result": eur(rest.abs()),
-        "payment": if rest < Decimal::ZERO { fill(&assoc.letters.payment, y)? } else { String::new() },
+        "payment": if rest < Decimal::ZERO { fill(&lh.letters.payment, y)? } else { String::new() },
     });
     Ok(d)
 }
@@ -141,7 +142,7 @@ pub fn statement_data(assoc: &Association, y: &Year, member: &str, on: NaiveDate
     let (rows, debit, credit) = account(y, member, (dec31, format!("Votre quote-part exercice {}", y.year), charge));
     let balance = credit - debit;
     debug_assert_eq!(balance, c.balances.get(member).copied().unwrap_or_default());
-    let mut d = header(assoc, m, on);
+    let mut d = header(&y.letterhead(assoc), m, on);
     d["doc"] = json!({
         "kind": "statement",
         "title": "ARRÊTÉ DES COMPTES",
