@@ -1,4 +1,12 @@
-const { invoke } = window.__TAURI__.core;
+// commands that only read or make documents: the others change the folder and can be undone
+const READS = new Set(["open", "summary", "letters", "export_xlsx", "preview_letter", "get_assoc", "preview_shares", "last_action", "undo"]);
+async function invoke(cmd, args) {
+  try {
+    return await window.__TAURI__.core.invoke(cmd, args);
+  } finally {
+    if (!READS.has(cmd)) refreshUndo();
+  }
+}
 const { open } = window.__TAURI__.dialog;
 const $ = (id) => document.getElementById(id);
 
@@ -23,10 +31,29 @@ async function openDir(d, keep = null, notice = "") {
     const saved = Number(localStorage.getItem(`year:${d}`));
     $("year").value = [keep, saved].find((y) => y && a.years.includes(y)) ?? a.current;
     localStorage.setItem(`year:${d}`, $("year").value);
-    for (const b of ["year", "import", "calls", "statements", "xlsx", "assoc"]) $(b).hidden = false;
+    for (const b of ["year", "import", "calls", "statements", "xlsx", "assoc", "undo"]) $(b).hidden = false;
+    await refreshUndo();
     await show(notice);
   } catch (e) {
     $("main").innerHTML = `<div class="alert">${esc(e)}</div>`;
+  }
+}
+
+// --- undo the last action (whole folder)
+async function refreshUndo() {
+  const what = dir ? await window.__TAURI__.core.invoke("last_action", { dir }).catch(() => null) : null;
+  $("undo").disabled = !what;
+  $("undo").title = what ? `Annuler la dernière action : ${what} (Ctrl+Z)` : "Aucune action à annuler";
+}
+
+async function undo() {
+  const what = await window.__TAURI__.core.invoke("last_action", { dir }).catch(() => null);
+  if (!what || !(await window.__TAURI__.dialog.ask(`Annuler : ${what} ?`, { title: "Annuler la dernière action" }))) return;
+  try {
+    const done = await window.__TAURI__.core.invoke("undo", { dir });
+    await openDir(dir, Number($("year").value), `<div class="alert ok">Action annulée : ${esc(done)}.</div>`);
+  } catch (e) {
+    $("main").insertAdjacentHTML("afterbegin", `<div class="alert">${esc(e)}</div>`);
   }
 }
 
@@ -289,6 +316,14 @@ $("open").onclick = async () => {
 };
 $("year").onchange = () => { editing = null; localStorage.setItem(`year:${dir}`, $("year").value); show(); };
 $("assoc").onclick = () => openSettings();
+$("undo").onclick = undo;
+// Ctrl+Z (⌘Z): undo the last action, except while typing (the field undoes its own text)
+document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === "z" && !ev.target.closest?.("input, textarea, select") && dir && !$("undo").disabled) {
+    ev.preventDefault();
+    undo();
+  }
+});
 $("xlsx").onclick = async () => {
   try {
     const r = await invoke("export_xlsx", { dir, year: Number($("year").value) });

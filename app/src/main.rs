@@ -18,6 +18,41 @@ fn folder(dir: &str) -> Result<Folder, String> {
     Folder::open(dir).map_err(err)
 }
 
+/// Runs an action that changes the folder, so that it can be undone.
+fn act(dir: &str, what: String, action: impl FnOnce(&Folder) -> anyhow::Result<()>) -> R {
+    folder(dir)?.record(&what, action).map_err(err)?;
+    Ok(json!(null))
+}
+
+/// Last action that can be undone (null: none).
+#[tauri::command]
+fn last_action(dir: String) -> R {
+    Ok(json!(folder(&dir)?.last_action()))
+}
+
+/// Takes back the last action; returns what it was.
+#[tauri::command]
+fn undo(dir: String) -> R {
+    Ok(json!(folder(&dir)?.undo().map_err(err)?))
+}
+
+/// "« label » du 10/12/2026" of a bank line sent by the screen.
+fn line_name(v: &Option<Value>) -> String {
+    v.as_ref().map_or(String::new(), |v| {
+        let date = v["date"].as_str().and_then(|d| chrono::NaiveDate::from_str(d).ok()).map(|d| d.format(" du %d/%m/%Y").to_string());
+        format!(" « {} »{}", v["label"].as_str().unwrap_or(""), date.unwrap_or_default())
+    })
+}
+
+/// "ajout", "modification" or "suppression".
+fn change(old: bool, new: bool) -> &'static str {
+    match (old, new) {
+        (false, _) => "ajout",
+        (true, true) => "modification",
+        (true, false) => "suppression",
+    }
+}
+
 #[tauri::command]
 fn open(dir: String) -> R {
     let f = folder(&dir)?;
@@ -164,7 +199,7 @@ fn import_csv(dir: String, year: i32, file: String) -> R {
     let imp = import::parse(&text, &f.assoc(year).map_err(err)?, &y).map_err(err)?;
     let errors: Vec<String> = imp.errors.iter().map(|(l, m)| format!("ligne {l} : {m}")).collect();
     let (added, payables) = import::merge(&mut y, imp).map_err(err)?;
-    f.save(&y).map_err(err)?;
+    f.record(&format!("import du relevé dans {year}"), |f| f.save(&y)).map_err(err)?;
     Ok(json!({ "added": added, "payables": payables, "errors": errors }))
 }
 
@@ -185,20 +220,17 @@ fn letters(dir: String, year: i32, kind: String) -> R {
 
 #[tauri::command]
 fn close_year(dir: String, year: i32) -> R {
-    folder(&dir)?.close_year(year).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, format!("clôture de {year}"), |f| f.close_year(year))
 }
 
 #[tauri::command]
 fn reopen_year(dir: String, year: i32) -> R {
-    folder(&dir)?.reopen_year(year).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, format!("réouverture de {year}"), |f| f.reopen_year(year))
 }
 
 #[tauri::command]
 fn create_next(dir: String, year: i32) -> R {
-    folder(&dir)?.create_next(year).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, format!("préparation de l'exercice {}", year + 1), |f| f.create_next(year))
 }
 
 /// budget: category id → amount as typed ("1 500,00" accepted); ag_date: "YYYY-MM-DD" or empty.
@@ -213,8 +245,7 @@ fn set_budget(dir: String, year: i32, budget: BTreeMap<String, String>, ag_date:
         None | Some("") => None,
         Some(s) => Some(chrono::NaiveDate::from_str(s).map_err(|_| format!("date d'AG invalide « {s} »"))?),
     };
-    folder(&dir)?.set_budget(year, b, ag).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, format!("budget {year}"), |f| f.set_budget(year, b, ag))
 }
 
 fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, String> {
@@ -224,21 +255,22 @@ fn parse<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, String> {
 /// Add (index None), replace or delete (entry None) a bank line.
 #[tauri::command]
 fn put_entry(dir: String, year: i32, index: Option<usize>, original: Option<Value>, entry: Option<Value>) -> R {
+    let what = format!("{} de l'opération{}", change(original.is_some(), entry.is_some()), line_name(if entry.is_some() { &entry } else { &original }));
     let at = match (index, original) {
         (Some(i), Some(o)) => Some((i, parse(o)?)),
         _ => None,
     };
     let new = entry.map(parse).transpose()?;
-    folder(&dir)?.put_entry(year, at, new).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, what, |f| f.put_entry(year, at, new))
 }
 
 /// Add (id None), replace or delete (payable None) a debt of this year.
 #[tauri::command]
 fn put_payable(dir: String, year: i32, id: Option<String>, payable: Option<Value>) -> R {
+    let label = payable.as_ref().and_then(|p| p["label"].as_str()).map(str::to_string).or(id.clone()).unwrap_or_default();
+    let what = format!("{} de la dette « {label} » ({year})", change(id.is_some(), payable.is_some()));
     let new = payable.map(parse).transpose()?;
-    folder(&dir)?.put_payable(year, id.as_deref(), new).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, what, |f| f.put_payable(year, id.as_deref(), new))
 }
 
 /// Add or delete (transfer None) a transfer between members.
@@ -248,9 +280,9 @@ fn put_transfer(dir: String, year: i32, index: Option<usize>, original: Option<V
         (Some(i), Some(o)) => Some((i, parse(o)?)),
         _ => None,
     };
+    let what = format!("{} d'un transfert ({year})", change(at.is_some(), transfer.is_some()));
     let new = transfer.map(parse).transpose()?;
-    folder(&dir)?.put_transfer(year, at, new).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, what, |f| f.put_transfer(year, at, new))
 }
 
 /// Year workbook in <dir>/<year>/compta-<year>.xlsx, opened in the spreadsheet app.
@@ -269,8 +301,7 @@ fn export_xlsx(dir: String, year: i32) -> R {
 #[tauri::command]
 fn set_letterhead(dir: String, year: i32, letterhead: Value) -> R {
     let lh = serde_json::from_value(letterhead).map_err(|e| format!("données invalides : {e}"))?;
-    folder(&dir)?.set_letterhead(year, lh).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, format!("textes des courriers {year}"), |f| f.set_letterhead(year, lh))
 }
 
 /// One letter for the first member with a share, opened in the PDF viewer.
@@ -312,8 +343,7 @@ fn get_assoc(dir: String, year: i32) -> R {
 #[tauri::command]
 fn save_assoc(dir: String, year: i32, assoc: Value) -> R {
     let a = serde_json::from_value(assoc).map_err(|e| format!("données invalides : {e}"))?;
-    folder(&dir)?.save_assoc(year, a).map_err(err)?;
-    Ok(json!(null))
+    act(&dir, format!("règles de l'association {year}"), |f| f.save_assoc(year, a))
 }
 
 /// Millièmes of a share table being edited (nothing saved).
@@ -328,7 +358,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx, put_entry, put_payable, put_transfer])
+        .invoke_handler(tauri::generate_handler![open, summary, import_csv, letters, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, set_letterhead, preview_letter, export_xlsx, put_entry, put_payable, put_transfer, last_action, undo])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -418,6 +448,12 @@ mod tests {
         assert!(super::put_entry(dir.into(), 2025, idx, Some(raw.clone()), None).is_err());
         // put it back: the year is as before
         super::put_entry(dir.into(), 2025, idx, Some(e), Some(raw)).unwrap();
+        assert_eq!(super::summary(dir.into(), 2025).unwrap()["cards"], s["cards"]);
+        // the last two actions are undone in turn: back to one line to assign, then as before
+        assert!(super::last_action(dir.into()).unwrap().as_str().unwrap().starts_with("modification de l'opération"));
+        super::undo(dir.into()).unwrap();
+        assert_eq!(super::summary(dir.into(), 2025).unwrap()["todo"], 1);
+        super::undo(dir.into()).unwrap();
         assert_eq!(super::summary(dir.into(), 2025).unwrap()["cards"], s["cards"]);
         // a debt of this year, from the screen
         let p = serde_json::json!({ "id": "", "label": "Neige", "category": s["options"]["categories"][0]["id"], "exercice": 2025, "amount": "3000.00" });

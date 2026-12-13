@@ -667,3 +667,45 @@ fn one_payment_settles_several_debts() {
     let errs = crate::compta::validate(&a, &y);
     assert!(errs.iter().any(|e| e.contains("même poste")), "{errs:?}");
 }
+
+#[test]
+fn undo_takes_back_actions_in_turn() {
+    use crate::folder::Folder;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-undo");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("association.toml"), SMALL).unwrap();
+    let y2025: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "ag_date": "2025-04-26",
+        "opening": { "bank": "100", "members": { "K": "100" } },
+        "budget": { "route": "1000" },
+        "entries": [{ "date": "2025-03-01", "label": "VIR K", "amount": "400", "member": "K" }],
+    }))
+    .unwrap();
+    y2025.save(&dir.join("2025.json")).unwrap();
+    let f = Folder::open(&dir).unwrap();
+    let read = |y: i32| std::fs::read_to_string(dir.join(format!("{y}/exercice.json"))).unwrap();
+    let start = read(2025);
+    assert_eq!(f.last_action(), None);
+
+    // 1. prepare 2026 (a new year folder), 2. a line in 2025 (refreshes the 2026 opening)
+    f.record("préparation 2026", |f| f.create_next(2025)).unwrap();
+    std::fs::write(dir.join("2026/appel.pdf"), "pdf").unwrap(); // a generated file in the new year
+    let with_2026 = read(2026);
+    let line = Entry { date: chrono::NaiveDate::from_ymd_opt(2025, 6, 1).unwrap(), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: vec![], note: None };
+    f.record("ajout Goudron", |f| f.put_entry(2025, None, Some(line.clone()))).unwrap();
+    assert_ne!(read(2026), with_2026);
+    // a refused action changes nothing and leaves no step
+    assert!(f.record("refusé", |f| f.put_entry(2025, None, Some(Entry { amount: dec!(0), ..line.clone() }))).is_err());
+    assert_eq!(f.last_action().as_deref(), Some("ajout Goudron"));
+
+    // undo the line: 2025 and the 2026 opening are back
+    assert_eq!(f.undo().unwrap().as_deref(), Some("ajout Goudron"));
+    assert_eq!((read(2025), read(2026)), (start.clone(), with_2026));
+    // undo the preparation: 2026 is gone (its folder stays for the file made there)
+    assert_eq!(f.undo().unwrap().as_deref(), Some("préparation 2026"));
+    assert_eq!(f.years(), vec![2025]);
+    assert!(dir.join("2026/appel.pdf").exists() && !dir.join("2026/exercice.json").exists());
+    assert_eq!(read(2025), start);
+    assert_eq!(f.undo().unwrap(), None);
+}

@@ -5,6 +5,7 @@ pub mod import;
 pub mod letters;
 pub mod model;
 pub mod suggest;
+pub mod undo;
 
 #[cfg(test)]
 mod tests;
