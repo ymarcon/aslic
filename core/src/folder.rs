@@ -307,6 +307,11 @@ impl Folder {
         Ok(())
     }
 
+    /// Years before `year`, for suggestions from past lines.
+    pub fn history(&self, year: i32) -> Result<Vec<Year>> {
+        self.years().into_iter().filter(|&y| y < year).map(|y| self.year(y)).collect()
+    }
+
     /// Where the opening of `year` is not the closing of the previous year (normally impossible:
     /// years imported from earlier records may disagree). Empty when they agree or there is no previous year.
     pub fn carry_differences(&self, year: i32) -> Result<Vec<String>> {

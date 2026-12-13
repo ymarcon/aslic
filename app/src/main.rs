@@ -82,6 +82,7 @@ fn summary(dir: String, year: i32) -> R {
     // bank lines, newest first; idx + raw let the screen edit one line safely
     let mut order: Vec<usize> = (0..y.entries.len()).collect();
     order.sort_by_key(|&i| (!y.entries[i].is_unassigned(), std::cmp::Reverse(y.entries[i].date)));
+    let history = if y.closed { vec![] } else { f.history(year).map_err(err)? };
     let debt_label = |id: &str| y.opening.payables.iter().find(|p| p.id == id).map(|p| p.label.clone()).unwrap_or(id.to_string());
     let entries: Vec<Value> = order
         .into_iter()
@@ -94,7 +95,8 @@ fn summary(dir: String, year: i32) -> R {
                 _ => String::new(),
             };
             json!({ "idx": i, "raw": e, "date": e.date.format("%d/%m/%Y").to_string(), "label": e.label,
-                    "amount": e.amount, "what": what, "todo": e.is_unassigned(), "note": e.note })
+                    "amount": e.amount, "what": what, "todo": e.is_unassigned(), "note": e.note,
+                    "suggest": if y.closed { None } else { aslic_core::suggest::suggest(a, &y, &history, e) } })
         })
         .collect();
     let payables: Vec<Value> = c
@@ -358,6 +360,11 @@ mod tests {
         for f in ["2025/association.toml", "2025/exercice.json"] {
             std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
         }
+        // the copy is edited: open it, whatever the state of the real year
+        let p = std::path::PathBuf::from(format!("{dir}/2025/exercice.json"));
+        let mut y = aslic_core::model::Year::load(&p).unwrap();
+        y.closed = false;
+        y.save(&p).unwrap();
         let before = super::summary(dir.into(), 2025).unwrap();
         // what the screen receives, edited like the screen does, sent back
         let mut a = super::get_assoc(dir.into(), 2025).unwrap()["assoc"].clone();
@@ -391,6 +398,11 @@ mod tests {
         for f in ["2025/association.toml", "2025/exercice.json"] {
             std::fs::copy(format!("{src}/{f}"), format!("{dir}/{f}")).unwrap();
         }
+        // the copy is edited: open it, whatever the state of the real year
+        let p = std::path::PathBuf::from(format!("{dir}/2025/exercice.json"));
+        let mut y = aslic_core::model::Year::load(&p).unwrap();
+        y.closed = false;
+        y.save(&p).unwrap();
         let s = super::summary(dir.into(), 2025).unwrap();
         let line = &s["entries"][0];
         let (idx, raw) = (line["idx"].as_u64().map(|i| i as usize), line["raw"].clone());

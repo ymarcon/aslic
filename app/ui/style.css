@@ -74,3 +74,6 @@ th.sortable:hover { color: var(--accent, #1f4e79); }
 th.sortable::after { content: " ↕"; opacity: .25; font-size: .8em; }
 th[aria-sort=ascending]::after { content: " ▲"; opacity: .8; }
 th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
+.suggest { margin-top: .3rem; font-size: .92em; }
+.suggest small { color: var(--muted, #667); }
+.suggest button { padding: .1rem .5rem; margin-left: .3rem; }

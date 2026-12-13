@@ -25,11 +25,12 @@ function assignSelect(s, e = {}) {
 
 function entryForm(s, line) {
   const e = line?.raw ?? { date: today(), label: "", amount: "-0" };
+  const pick = line?.todo && line.suggest ? line.suggest.entry : e; // unassigned: the suggestion is preselected
   const amount = Math.abs(Number(e.amount));
   return `<tr class="editing" data-idx="${line ? line.idx : ""}">
     <td>${dateInput('data-f="date"', e.date)}</td>
     <td><input data-f="label" value="${esc(e.label)}" placeholder="Libellé"></td>
-    <td>${assignSelect(s, e)}</td>
+    <td>${assignSelect(s, pick)}</td>
     <td class="n"><select data-f="sign" aria-label="Sens"><option value="-1" ${Number(e.amount) <= 0 ? "selected" : ""}>Sortie</option>
       <option value="1" ${Number(e.amount) > 0 ? "selected" : ""}>Entrée</option></select>
       <input class="amount" data-f="amount" value="${amount ? fixed(amount).replace(".", ",") : ""}" placeholder="0,00"></td>
@@ -42,13 +43,17 @@ function entriesPanel(s) {
   const edit = !s.closed;
   const row = (e) => editing === e.idx ? entryForm(s, e) : `<tr class="${e.todo ? "todo" : ""}">
     <td>${e.date}</td><td>${esc(e.label)}</td>
-    <td>${e.todo ? `<strong>À affecter</strong>${e.note ? ` <small>(${esc(e.note)})</small>` : ""}` : esc(e.what)}</td>
+    <td>${e.todo ? `<strong>À affecter</strong>${e.note ? ` <small>(${esc(e.note)})</small>` : ""}${e.suggest && edit ? `
+      <div class="suggest">Suggestion : <b>${esc(e.suggest.label)}</b> <small>${esc(e.suggest.why)}</small>
+        <button data-ed="accept" data-idx="${e.idx}">Accepter</button></div>` : ""}` : esc(e.what)}</td>
     <td class="n">${bal(e.amount)}</td>
     <td class="actions">${edit ? `<button data-ed="entry-edit" data-idx="${e.idx}">${e.todo ? "Affecter" : "Modifier"}</button>
       <button data-ed="entry-del" data-idx="${e.idx}" title="Supprimer">✕</button>` : ""}</td></tr>`;
   return `${edit ? `<div class="budgetform">
       ${s.todo ? `<span class="warn">${s.todo} opération(s) à affecter : à régler avant la clôture.</span>` : `<span class="hint">Opérations importées ou saisies à la main.</span>`}
-      <span class="spacer"></span><button data-ed="entry-new">+ Ajouter une opération</button></div>` : ""}
+      <span class="spacer"></span>
+      ${s.entries.filter((e) => e.todo && e.suggest).length > 1 ? `<button data-ed="accept-all">Accepter les ${s.entries.filter((e) => e.todo && e.suggest).length} suggestions</button>` : ""}
+      <button data-ed="entry-new">+ Ajouter une opération</button></div>` : ""}
     <table class="form"><thead><tr><th>Date</th><th>Libellé</th><th>Affectation</th><th class="n">Montant</th><th></th></tr></thead>
     <tbody>${editing === "new" ? entryForm(s, null) : ""}${s.entries.map(row).join("")}</tbody></table>`;
 }
@@ -130,6 +135,26 @@ $("main").addEventListener("click", async (ev) => {
       case "entry-save": {
         const old = tr.dataset.idx === "" ? null : line(tr.dataset.idx);
         return call("put_entry", { index: old?.idx ?? null, original: old?.raw ?? null, entry: readEntry(tr, old) }, "Opération enregistrée.");
+      }
+      case "accept": {
+        const l = line(b.dataset.idx);
+        return call("put_entry", { index: l.idx, original: l.raw, entry: l.suggest.entry }, `« ${esc(l.label)} » affectée : ${esc(l.suggest.label)}.`);
+      }
+      case "accept-all": {
+        const todo = Y.entries.filter((e) => e.todo && e.suggest);
+        if (!(await window.__TAURI__.dialog.ask(todo.map((l) => `${l.date}  ${l.label}  →  ${l.suggest.label}`).join("\n"), { title: `Accepter ${todo.length} suggestions ?` }))) return;
+        let done = 0, error = "";
+        for (const l of todo) {
+          try {
+            await invoke("put_entry", { dir, year, index: l.idx, original: l.raw, entry: l.suggest.entry });
+            done++;
+          } catch (err) {
+            error = `<br>« ${esc(l.label)} » : ${esc(err)}`;
+            break;
+          }
+        }
+        editing = null;
+        return show(`<div class="alert ${error ? "" : "ok"}">${done} opération(s) affectée(s) sur ${todo.length}.${error}</div>`);
       }
       case "entry-del": {
         const old = line(b.dataset.idx);

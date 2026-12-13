@@ -186,7 +186,7 @@ fn csv_import_rebuilds_the_year() {
     let Some(d) = data() else { return };
     let a = Association::load(&d.join("2025/association.toml")).unwrap();
     let y = Year::load(&d.join("2025/exercice.json")).unwrap();
-    let mut empty = Year { entries: vec![], payables: vec![], ..y.clone() };
+    let mut empty = Year { entries: vec![], payables: vec![], closed: false, ..y.clone() };
     let imp = import::parse(&std::fs::read_to_string(fixture("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
 
     // one cheque in the sheet has no owner in column A: kept "à affecter", not guessed, not lost
@@ -548,5 +548,85 @@ fn history_matches_the_sheets() {
             let n = |s: &str| Decimal::from_str(&s.rsplit(" : ").next().unwrap().chars().filter(|c| c.is_ascii_digit() || *c == ',' || *c == '-').collect::<String>().replace(',', ".")).unwrap();
             assert!((n(g) - n(e)).abs() <= dec!(0.01), "{y}: {d}");
         }
+    }
+}
+
+#[test]
+fn suggestions_for_lines_to_assign() {
+    use crate::suggest::suggest;
+    let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+    let line = |date: &str, label: &str, amount: Decimal| Entry { date: d(date), label: label.into(), amount, member: None, category: None, settles: None, note: None };
+    let a = small(2025);
+    let past: Year = serde_json::from_value(serde_json::json!({
+        "year": 2024, "opening": { "bank": "0", "members": {} },
+        "entries": [
+            { "date": "2024-03-01", "label": "FACT SGT2402", "amount": "-3.88", "category": "route" },
+            { "date": "2024-05-02", "label": "VIR KEEPER JOHN", "amount": "480", "member": "K" },
+        ],
+    }))
+    .unwrap();
+    let y: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "ag_date": "2025-04-26",
+        "opening": { "bank": "100", "members": { "S": "-30" },
+                     "payables": [{ "id": "2024-goudron", "label": "Goudron 2024", "category": "route", "exercice": 2024, "amount": "1200" }] },
+        "budget": { "route": "1000" },
+    }))
+    .unwrap();
+    let s = |e: &Entry| suggest(&a, &y, std::slice::from_ref(&past), e);
+
+    // 1. exactly an open debt → settles it
+    let g = s(&line("2025-02-01", "CHEQUE 123", dec!(-1200))).unwrap();
+    assert_eq!(g.entry.settles.as_deref(), Some("2024-goudron"));
+    //    or close to it: the invoice came in a little above the estimate
+    let g = s(&line("2025-02-01", "CHEQUE 124", dec!(-1230))).unwrap();
+    assert_eq!(g.entry.settles.as_deref(), Some("2024-goudron"));
+    assert!(g.why.contains("proche"), "{}", g.why);
+    // 2. exactly what an owner still has to pay (S: 500 share + 30 owed)
+    let g = s(&line("2025-05-01", "REM CHQ", dec!(530))).unwrap();
+    assert_eq!((g.entry.member.as_deref(), g.why.contains("reste à payer")), (Some("S"), true));
+    // 3. close to a past line: bank fee up 10 cents → same category
+    let g = s(&line("2025-01-01", "FACT SGT2501", dec!(-3.98))).unwrap();
+    assert_eq!(g.entry.category.as_deref(), Some("route"));
+    assert!(g.why.starts_with("montant proche"), "{}", g.why);
+    //    same payer wording, amount changed a bit
+    assert_eq!(s(&line("2025-05-03", "VIR KEEPER J", dec!(500))).unwrap().entry.member.as_deref(), Some("K"));
+    // nothing close enough, wrong direction, or already assigned: no suggestion
+    assert!(s(&line("2025-01-01", "FACT", dec!(-50))).is_none());
+    assert!(s(&line("2025-01-01", "FACT", dec!(3.88))).is_none());
+    let mut done = line("2025-01-01", "FACT", dec!(-3.88));
+    done.category = Some("route".into());
+    assert!(s(&done).is_none());
+    // the suggested line is the original with the assignment set
+    let e = line("2025-01-01", "FACT SGT2501", dec!(-3.98));
+    assert_eq!(Entry { category: None, ..s(&e).unwrap().entry }, e);
+}
+
+#[test]
+fn suggestions_on_the_real_years() {
+    use crate::folder::Folder;
+    let Some(d) = data() else { return };
+    let f = Folder::open(&d).unwrap();
+    for year in [2023, 2024, 2025] {
+        if !f.years().contains(&year) {
+            continue;
+        }
+        let (a, mut y) = (f.assoc(year).unwrap(), f.year(year).unwrap());
+        let history: Vec<Year> = f.years().into_iter().filter(|&h| h < year).map(|h| f.year(h).unwrap()).collect();
+        // take back each line's assignment in turn: the suggestion is the real one, or none
+        let (mut right, mut none) = (0, 0);
+        for i in 0..y.entries.len() {
+            let e = y.entries[i].clone();
+            y.entries[i] = Entry { member: None, category: None, settles: None, ..e.clone() };
+            match crate::suggest::suggest(&a, &y, &history, &y.entries[i]) {
+                Some(g) => {
+                    assert_eq!((&g.entry.member, &g.entry.category, &g.entry.settles), (&e.member, &e.category, &e.settles), "{year} {}: {}", e.label, g.why);
+                    right += 1;
+                }
+                None => none += 1,
+            }
+            y.entries[i] = e;
+        }
+        // never wrong (checked above); silent only when nothing tells (cheques without a name…)
+        assert!(right * 100 >= (right + none) * 85, "{year}: {right} suggested, {none} not");
     }
 }
