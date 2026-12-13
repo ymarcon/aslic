@@ -124,3 +124,13 @@ th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
 .figures { margin: .5rem 0 0; }
 .figures summary { cursor: pointer; color: var(--muted); font-size: .85rem; }
 .figures table { margin-top: .4rem; }
+.donuts { display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: center; }
+.donut { margin: 0; text-align: center; }
+.donut figcaption { font-weight: 600; margin-bottom: .3rem; }
+.donut .slice { stroke: #f6f8fa; stroke-width: 2; }
+.donut .slice:hover { opacity: .8; }
+.donut .d-total { font-size: 16px; font-weight: 600; fill: var(--ink); }
+.donut .tick { font-size: 11px; fill: var(--muted); }
+.d-legend { width: auto; flex: 1; min-width: 380px; }
+.d-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .45rem; vertical-align: -1px; }
+.d-legend .muted { color: var(--muted); }

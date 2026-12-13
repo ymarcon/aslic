@@ -95,7 +95,7 @@ async function show(notice = "") {
         <td class="n">${money(sum(s.members, "charge"))}</td><td class="n">${money(sum(s.members, "closing"))}</td></tr></tfoot>
     </table>${transfersPanel(s)}</section>
 
-    <section id="p-expenses" role="tabpanel">${expenses(s)}</section>
+    <section id="p-expenses" role="tabpanel">${expenses(s)}${expensePies(s)}</section>
 
     <section id="p-payables" role="tabpanel">${payablesPanel(s)}</section>
 

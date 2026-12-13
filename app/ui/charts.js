@@ -1,6 +1,8 @@
 // « Évolution » tab: key figures of every year, as SVG line charts (no library).
 // Colors: the first three slots of a palette checked for colour-blind readers; values stay in text colors.
 const SERIES = ["#257de0", "#f47230", "#00b894"];
+// areas of expense: the first eight slots of the same palette, in fixed order (adjacent slices stay distinct)
+const SLICES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
 const compact = new Intl.NumberFormat("fr-FR", { notation: "compact", maximumFractionDigits: 1 });
 
 // ~4 round ticks covering [lo, hi]
@@ -84,4 +86,52 @@ async function evolutionPanel(current) {
     <div class="multiples">${groups.map((g) => `<div><h3>${esc(g.name)}</h3>${lineChart(ys, [g], { width: mw, height: 160, domain, current })}</div>`).join("")}</div>
     ${figuresTable(ys, groups.map((g) => [g.name, g.values]))}
     ${open}`;
+}
+
+// --- Dépenses tab: budget and realized expenses of the year, split by area, as two donuts
+
+function donut(parts, total, title, sub = "total") {
+  const R = 80, r = 50, C = 90;
+  const pt = (a, rad) => `${C + rad * Math.sin(a)},${C - rad * Math.cos(a)}`;
+  let a = 0;
+  const slices = parts.map((p) => {
+    const da = (2 * Math.PI * p.value) / total;
+    // a full circle cannot be one arc: draw it in two halves
+    const d = da >= 2 * Math.PI - 1e-6
+      ? `M${pt(0, R)}A${R},${R} 0 1 1 ${pt(Math.PI, R)}A${R},${R} 0 1 1 ${pt(0, R)}ZM${pt(0, r)}A${r},${r} 0 1 0 ${pt(Math.PI, r)}A${r},${r} 0 1 0 ${pt(0, r)}Z`
+      : `M${pt(a, R)}A${R},${R} 0 ${da > Math.PI ? 1 : 0} 1 ${pt(a + da, R)}L${pt(a + da, r)}A${r},${r} 0 ${da > Math.PI ? 1 : 0} 0 ${pt(a, r)}Z`;
+    a += da;
+    return `<path d="${d}" fill="${p.color}" class="slice" fill-rule="evenodd"><title>${esc(p.name)} : ${money(p.value)} (${Math.round((100 * p.value) / total)} %)</title></path>`;
+  }).join("");
+  return `<figure class="donut"><figcaption>${esc(title)}</figcaption>
+    <svg viewBox="0 0 180 180" width="180" height="180" role="img">${slices}
+      <text x="90" y="88" text-anchor="middle" class="d-total">${compact.format(total)} €</text>
+      <text x="90" y="106" text-anchor="middle" class="tick">${sub}</text></svg></figure>`;
+}
+
+function expensePies(s) {
+  const groups = [];
+  for (const c of s.categories) {
+    let g = groups.find((x) => x.name === c.group);
+    if (!g) groups.push((g = { name: c.group, color: SLICES[groups.length % SLICES.length], budget: 0, realized: 0 }));
+    g.budget += Number(c.budget);
+    g.realized += Number(c.realized);
+  }
+  // a slice is a positive amount: a negative area (estimate higher than the real cost) is listed, not drawn
+  const pos = (k) => groups.filter((g) => g[k] > 0).map((g) => ({ name: g.name, color: g.color, value: g[k] }));
+  const tot = (k) => pos(k).reduce((t, p) => t + p.value, 0);
+  const [tb, tr] = [tot("budget"), tot("realized")];
+  if (!tb && !tr) return "";
+  const neg = groups.filter((g) => g.realized < 0);
+  const pct = (v, t) => (v > 0 && t ? `${Math.round((100 * v) / t)} %` : "");
+  return `<h2>Répartition par rubrique</h2>
+    <div class="donuts">
+      ${tb ? donut(pos("budget"), tb, `Budget ${s.year}`) : ""}
+      ${tr ? donut(pos("realized"), tr, `Réalisé ${s.year}${s.closed ? "" : " (en cours)"}`, neg.length ? "hors négatifs" : "total") : ""}
+      <table class="d-legend"><thead><tr><th>Rubrique</th><th class="n">Budget</th><th class="n"></th><th class="n">Réalisé</th><th class="n"></th></tr></thead>
+        <tbody>${groups.map((g) => `<tr><td><i style="background:${g.color}"></i>${esc(g.name)}</td>
+          <td class="n">${money(g.budget)}</td><td class="n muted">${pct(g.budget, tb)}</td>
+          <td class="n">${money(g.realized)}</td><td class="n muted">${pct(g.realized, tr)}</td></tr>`).join("")}</tbody></table>
+    </div>
+    ${neg.length ? `<p class="hint">Non dessiné (montant négatif : dépense estimée les années précédentes, finalement moins chère) : ${neg.map((g) => `${esc(g.name)} ${money(g.realized)}`).join(", ")}.</p>` : ""}`;
 }
