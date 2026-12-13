@@ -69,3 +69,8 @@ table.form [data-f=sign] { width: auto; }
 .alert.warn-box summary { cursor: pointer; }
 .alert.warn-box ul { margin: .5rem 0 0; }
 input.date { width: 7.5rem; font-variant-numeric: tabular-nums; }
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortable:hover { color: var(--accent, #1f4e79); }
+th.sortable::after { content: " ↕"; opacity: .25; font-size: .8em; }
+th[aria-sort=ascending]::after { content: " ▲"; opacity: .8; }
+th[aria-sort=descending]::after { content: " ▼"; opacity: .8; }
