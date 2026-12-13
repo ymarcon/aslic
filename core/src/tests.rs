@@ -123,8 +123,13 @@ fn data() -> Option<PathBuf> {
     d.join("2025/association.toml").exists().then_some(d)
 }
 
-fn expected(d: &std::path::Path) -> serde_json::Value {
-    serde_json::from_str(&std::fs::read_to_string(d.join("expected-2025.json")).unwrap()).unwrap()
+/// Test reference files (sheet results, CSV export), kept out of the association folder.
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/fixtures").join(name)
+}
+
+fn expected(_d: &std::path::Path) -> serde_json::Value {
+    serde_json::from_str(&std::fs::read_to_string(fixture("expected-2025.json")).unwrap()).unwrap()
 }
 
 fn money(v: &serde_json::Value) -> Decimal {
@@ -182,7 +187,7 @@ fn csv_import_rebuilds_the_year() {
     let a = Association::load(&d.join("2025/association.toml")).unwrap();
     let y = Year::load(&d.join("2025/exercice.json")).unwrap();
     let mut empty = Year { entries: vec![], payables: vec![], ..y.clone() };
-    let imp = import::parse(&std::fs::read_to_string(d.join("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
+    let imp = import::parse(&std::fs::read_to_string(fixture("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
 
     // one cheque in the sheet has no owner in column A: kept "à affecter", not guessed, not lost
     assert!(imp.errors.is_empty(), "{:?}", imp.errors);
@@ -195,7 +200,7 @@ fn csv_import_rebuilds_the_year() {
     let c = close(&a, &empty).unwrap();
     assert_ne!(c.gap(), opening_gap(&empty));
     // importing the same file twice adds nothing
-    let again = import::parse(&std::fs::read_to_string(d.join("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
+    let again = import::parse(&std::fs::read_to_string(fixture("compta-2025.csv")).unwrap(), &a, &empty).unwrap();
     assert_eq!(import::merge(&mut empty, again).unwrap(), (0, 0));
     for e in empty.entries.iter().filter(|e| !e.is_unassigned()) {
         assert!(y.entries.contains(e), "unexpected {e:?}");
@@ -520,7 +525,7 @@ fn history_matches_the_sheets() {
         let (a, y) = (f.assoc(year).unwrap(), f.year(year).unwrap());
         assert!(y.closed);
         assert_eq!(validate(&a, &y), Vec::<String>::new(), "{year}");
-        let exp: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(d.join(format!("expected-{year}.json"))).unwrap()).unwrap();
+        let exp: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(fixture(&format!("expected-{year}.json"))).unwrap()).unwrap();
         let c = close(&a, &y).unwrap();
         assert_eq!(c.total, money(&exp["realized"]), "{year} réalisé");
         assert_eq!(c.bank, money(&exp["bank"]), "{year} banque");
