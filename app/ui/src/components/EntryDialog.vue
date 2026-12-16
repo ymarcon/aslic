@@ -1,5 +1,5 @@
 <!-- Add or change a bank line: date, description, assignment (owner payment, expense, settlement
-     of one or several carried debts, or still to assign), direction and amount. -->
+     of one or several carried debts, or still to assign), direction, amount and supporting documents. -->
 <template>
   <q-dialog ref="dialogRef" persistent @hide="onDialogHide">
     <q-card style="min-width: 640px">
@@ -21,6 +21,19 @@
         <div v-if="f.assign === 'p*'" class="column">
           <q-checkbox v-for="d in s.options.debts" :key="d.id" v-model="f.debts" :val="d.id" :label="`${d.label} (${d.exercice}, ${money(d.amount)})`" dense class="q-my-xs" />
         </div>
+        <div class="row no-wrap items-start" style="gap: 8px">
+          <q-select v-model="f.documents" :options="docOptions" multiple outlined dense options-dense label="Justificatifs"
+            class="col" hint="Un justificatif ne se rattache qu'à une seule opération.">
+            <template #selected-item="c">
+              <q-chip dense removable clickable icon="attach_file" :label="c.opt" @remove="c.removeAtIndex(c.index)" @click.stop="openDocument(c.opt)">
+                <q-tooltip>Ouvrir</q-tooltip>
+              </q-chip>
+            </template>
+          </q-select>
+          <q-btn outline no-caps color="primary" icon="upload_file" label="Ajouter…" style="height: 40px" @click="upload">
+            <q-tooltip>Ajouter des justificatifs (PDF ou images) et les rattacher à cette opération</q-tooltip>
+          </q-btn>
+        </div>
         <q-banner v-if="error" class="bg-red-1 text-negative" rounded>{{ error }}</q-banner>
       </q-card-section>
       <q-card-actions align="right">
@@ -32,18 +45,20 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { useDialogPluginComponent } from 'quasar';
 import DateInput from 'components/DateInput.vue';
 import { useAccounts } from 'src/stores/accounts';
 import { fixed, frAmount, frDate, isoDate, message, money, num, today } from 'src/format';
 import type { Entry, RawEntry } from 'src/types';
 import { run } from 'src/write';
+import { addDocuments, openDocument } from 'src/documents';
 
 const props = defineProps<{ line?: Entry }>();
 defineEmits([...useDialogPluginComponent.emits]);
 const { dialogRef, onDialogHide, onDialogOK, onDialogCancel } = useDialogPluginComponent();
-const s = useAccounts().summary!;
+const a = useAccounts();
+const s = a.summary!;
 const line = props.line;
 
 // --- assignment choices, by kind
@@ -74,7 +89,13 @@ const f = reactive({
   date: frDate(e.date), label: e.label, sign: Number(e.amount) > 0 ? 1 : -1, amount: frAmount(Math.abs(Number(e.amount))),
   assign: pick.member ? `m:${pick.member}` : pick.category ? `c:${pick.category}` : settles.length > 1 ? 'p*' : settles.length ? `p:${settles[0]}` : '',
   debts: settles.length > 1 ? settles : ([] as string[]),
+  documents: [...(e.documents ?? [])],
 });
+// documents free, or already on this line (the summary is reloaded after an upload)
+const docOptions = computed(() => (a.summary?.documents ?? []).filter((d) => d.entry === null || d.entry === line?.idx).map((d) => d.name));
+async function upload() {
+  for (const n of await addDocuments()) if (!f.documents.includes(n)) f.documents.push(n);
+}
 const error = ref(''), busy = ref(false);
 
 function entry(): RawEntry {
@@ -83,6 +104,7 @@ function entry(): RawEntry {
   const amount = num(f.amount);
   if (!amount) throw new Error('Montant à indiquer.');
   const out: RawEntry = { date, label: f.label.trim(), amount: fixed(f.sign * Math.abs(amount)) };
+  if (f.documents.length) out.documents = f.documents;
   const [k, id] = f.assign.split(/:(.*)/);
   if (k === 'm') out.member = id!;
   else if (k === 'c') out.category = id!;

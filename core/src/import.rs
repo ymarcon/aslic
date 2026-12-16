@@ -122,7 +122,7 @@ fn row(
             Err(e) => (None, None, None, Some(e.to_string())),
         };
         let label = if label.is_empty() { "(sans libellé)".to_string() } else { label };
-        Ok(Row::Entry(Entry { date, label, amount, member, category, settles: settles.into_iter().collect(), note }))
+        Ok(Row::Entry(Entry { date, label, amount, member, category, settles: settles.into_iter().collect(), note, documents: vec![] }))
     };
 
     if norm(cat) == norm(PAYMENT) || (!member.is_empty() && amount > Decimal::ZERO) {

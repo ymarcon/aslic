@@ -12,6 +12,7 @@ Les comptes sont de simples fichiers dans un dossier : pas de serveur, pas de co
 - [Dépenses et budget](#depenses-et-budget)
 - [Dettes](#dettes)
 - [Opérations bancaires](#operations-bancaires)
+- [Justificatifs](#justificatifs)
 - [Évolution](#evolution)
 - [Documents](#documents)
 - [Règles de l'association](#regles-de-lassociation)
@@ -30,7 +31,8 @@ ASL/
 │   ├── association.toml
 │   ├── exercice.json
 │   ├── appels/      appels de charges (PDF)
-│   └── arretes/     arrêtés des comptes (PDF)
+│   ├── arretes/     arrêtés des comptes (PDF)
+│   └── justificatifs/  factures et reçus (PDF, images)
 └── 2026/
     ├── association.toml
     └── exercice.json
@@ -55,7 +57,7 @@ En haut, la barre d'outils :
 À gauche, le panneau de navigation (☰ le replie ou le déplie) :
 
 - le **sélecteur d'exercice** (2025, 2026…) et son état (en cours ou clôturé) ;
-- les pages de l'exercice : **Synthèse**, **Propriétaires**, **Dépenses**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter ») ;
+- les pages de l'exercice : **Synthèse**, **Propriétaires**, **Dépenses**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter »), **Justificatifs** ;
 - **Association** : les règles de l'exercice (propriétaires et adresses, répartition, courriers) ;
 - **Évolution** : les graphiques sur tous les exercices.
 
@@ -138,6 +140,17 @@ Le montant payé peut différer de l'estimation. La différence (*payé − esti
 - **Rechercher** : libellé, date, montant…
 - **Affectation ▾** : une ou plusieurs affectations, ou des groupes entiers (tous les propriétaires, toutes les dépenses…). Cocher un groupe coche toutes ses affectations ; ▸ le déplie pour choisir parmi elles.
 - Les cartes au-dessus de la liste donnent le nombre d'opérations affichées, le total des crédits, des débits et le solde.
+
+## Justificatifs
+
+Les factures et reçus de l'exercice (PDF ou images), copiés dans le dossier `justificatifs` de l'exercice.
+
+- **Ajouter des justificatifs…** : choisir un ou plusieurs fichiers ; ils sont copiés (l'original reste où il est). Un nom déjà pris reçoit un numéro : « facture (2).pdf ».
+- Colonne **Opération** : l'opération bancaire à laquelle le justificatif se rattache. Un justificatif ne se rattache qu'à **une seule** opération ; une opération peut en avoir plusieurs. Vider le choix le détache.
+- Cliquer sur un nom ouvre le fichier.
+- 🗑 supprime le fichier : seulement s'il n'est rattaché à aucune opération. **↶ Annuler** ne rétablit ni un fichier ajouté ni un fichier supprimé (il annule en revanche un rattachement).
+
+On peut aussi rattacher les justificatifs depuis la fiche d'une opération (champ **Justificatifs**, bouton **Ajouter…**). Dans la liste des opérations, 📎 indique le nombre de justificatifs et permet de les ouvrir.
 
 ## Évolution
 
@@ -235,7 +248,7 @@ Le réalisé d'un poste = dépenses affectées à ce poste + dettes saisies dans
 
 ## Annuler une action
 
-**↶ Annuler** (ou Ctrl+Z, ⌘Z sur Mac) reprend la dernière action qui a modifié les comptes : import, saisie ou suppression d'une opération, budget, dette, transfert, clôture, règles… Le bouton indique l'action qui sera annulée. On peut annuler plusieurs fois de suite (jusqu'à 100 actions). Les étapes sont gardées dans le dossier caché `.historique` du dossier de l'association.
+**↶ Annuler** (ou Ctrl+Z, ⌘Z sur Mac) reprend la dernière action qui a modifié les comptes : import, saisie ou suppression d'une opération, budget, dette, transfert, rattachement d'un justificatif, clôture, règles… Le bouton indique l'action qui sera annulée. On peut annuler plusieurs fois de suite (jusqu'à 100 actions). Les étapes sont gardées dans le dossier caché `.historique` du dossier de l'association.
 
 ## Questions fréquentes
 

@@ -274,7 +274,7 @@ fn year_cycle_close_reopen_and_next_budget() {
     assert_eq!(f.years(), vec![2025, 2026]);
     assert_eq!(f.year(2026).unwrap().opening.bank, dec!(500));
     let mut y = f.year(2025).unwrap();
-    y.entries.push(Entry { date: d("2025-06-01"), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: vec![], note: None });
+    y.entries.push(Entry { date: d("2025-06-01"), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: vec![], note: None, documents: vec![] });
     f.save(&y).unwrap();
     let o = f.year(2026).unwrap().opening;
     assert_eq!((o.bank, o.members["K"], o.members["S"]), (dec!(300), dec!(400), dec!(-100)), "2026 opening refreshed");
@@ -366,7 +366,7 @@ fn rules_are_kept_per_year() {
     // the year's key changes the following openings: 2027 created, then 2026 key edited
     f.create_next(2026).unwrap();
     let mut y = f.year(2026).unwrap();
-    y.entries.push(Entry { date: on, label: "Goudron".into(), amount: dec!(-100), member: None, category: Some("route".into()), settles: vec![], note: None });
+    y.entries.push(Entry { date: on, label: "Goudron".into(), amount: dec!(-100), member: None, category: Some("route".into()), settles: vec![], note: None, documents: vec![] });
     f.save(&y).unwrap();
     assert_eq!(f.year(2027).unwrap().opening.members["B"], dec!(-50));
     let mut c = f.assoc(2026).unwrap();
@@ -380,7 +380,7 @@ fn rules_are_kept_per_year() {
     a27.shares = f.assoc(2026).unwrap().shares;
     std::fs::write(dir.join("2027/association.toml"), toml::to_string(&a27).unwrap()).unwrap();
     let mut y = f.year(2026).unwrap();
-    y.entries.push(Entry { date: on, label: "VIR S".into(), amount: dec!(10), member: Some("S".into()), category: None, settles: vec![], note: None });
+    y.entries.push(Entry { date: on, label: "VIR S".into(), amount: dec!(10), member: Some("S".into()), category: None, settles: vec![], note: None, documents: vec![] });
     f.save(&y).unwrap();
     assert!(f.assoc(2027).unwrap().member("S").is_some());
 
@@ -493,7 +493,7 @@ fn edit_entries_payables_and_transfers() {
     assert!(f.put_entry(2025, Some(line(&y, 0)), Some(e.clone())).unwrap_err().to_string().contains("rechargez"));
 
     // checks: two assignments, unknown member, zero amount, date outside the year, debt paid twice
-    let base = Entry { date: d("2025-05-01"), label: "x".into(), amount: dec!(-100), member: None, category: None, settles: vec![], note: None };
+    let base = Entry { date: d("2025-05-01"), label: "x".into(), amount: dec!(-100), member: None, category: None, settles: vec![], note: None, documents: vec![] };
     for (bad, why) in [
         (Entry { member: Some("K".into()), category: Some("route".into()), ..base.clone() }, "un seul choix"),
         (Entry { member: Some("Z".into()), ..base.clone() }, "inconnu"),
@@ -580,7 +580,7 @@ fn history_matches_the_sheets() {
 fn suggestions_for_lines_to_assign() {
     use crate::suggest::suggest;
     let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
-    let line = |date: &str, label: &str, amount: Decimal| Entry { date: d(date), label: label.into(), amount, member: None, category: None, settles: vec![], note: None };
+    let line = |date: &str, label: &str, amount: Decimal| Entry { date: d(date), label: label.into(), amount, member: None, category: None, settles: vec![], note: None, documents: vec![] };
     let a = small(2025);
     let past: Year = serde_json::from_value(serde_json::json!({
         "year": 2024, "opening": { "bank": "0", "members": {} },
@@ -717,7 +717,7 @@ fn undo_takes_back_actions_in_turn() {
     f.record("préparation 2026", |f| f.create_next(2025)).unwrap();
     std::fs::write(dir.join("2026/appel.pdf"), "pdf").unwrap(); // a generated file in the new year
     let with_2026 = read(2026);
-    let line = Entry { date: chrono::NaiveDate::from_ymd_opt(2025, 6, 1).unwrap(), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: vec![], note: None };
+    let line = Entry { date: chrono::NaiveDate::from_ymd_opt(2025, 6, 1).unwrap(), label: "Goudron".into(), amount: dec!(-200), member: None, category: Some("route".into()), settles: vec![], note: None, documents: vec![] };
     f.record("ajout Goudron", |f| f.put_entry(2025, None, Some(line.clone()))).unwrap();
     assert_ne!(read(2026), with_2026);
     // a refused action changes nothing and leaves no step
@@ -733,4 +733,57 @@ fn undo_takes_back_actions_in_turn() {
     assert!(dir.join("2026/appel.pdf").exists() && !dir.join("2026/exercice.json").exists());
     assert_eq!(read(2025), start);
     assert_eq!(f.undo().unwrap(), None);
+}
+
+#[test]
+fn documents_belong_to_one_line_at_most() {
+    use crate::folder::Folder;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-documents");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("in")).unwrap();
+    std::fs::write(dir.join("association.toml"), SMALL).unwrap();
+    let y2025: Year = serde_json::from_value(serde_json::json!({
+        "year": 2025, "opening": { "bank": "100", "members": { "K": "100" } },
+        "entries": [{ "date": "2025-03-01", "label": "Goudron", "amount": "-50", "category": "route" },
+                    { "date": "2025-04-01", "label": "Élagage", "amount": "-30", "category": "route" }],
+    }))
+    .unwrap();
+    y2025.save(&dir.join("2025.json")).unwrap();
+    for n in ["facture.pdf", "ticket.JPG", "notes.txt"] {
+        std::fs::write(dir.join("in").join(n), n).unwrap();
+    }
+    let f = Folder::open(&dir).unwrap();
+    let gap = || compta_gap(&f);
+    let before = gap();
+
+    // upload: PDFs and images only; a taken name gets a number
+    assert!(f.add_documents(2025, &[dir.join("in/notes.txt")]).is_err());
+    assert_eq!(f.add_documents(2025, &[dir.join("in/facture.pdf"), dir.join("in/ticket.JPG")]).unwrap(), ["facture.pdf", "ticket.JPG"]);
+    assert_eq!(f.add_documents(2025, &[dir.join("in/facture.pdf")]).unwrap(), ["facture (2).pdf"]);
+    assert_eq!(f.documents(2025), ["facture (2).pdf", "facture.pdf", "ticket.JPG"]);
+    assert!(f.document(2025, "../exercice.json").is_err());
+
+    // two documents on line 0; moving one to line 1 takes it off line 0
+    let y = f.year(2025).unwrap();
+    let e0 = Entry { documents: vec!["facture.pdf".into(), "ticket.JPG".into()], ..y.entries[0].clone() };
+    f.put_entry(2025, Some((0, y.entries[0].clone())), Some(e0.clone())).unwrap();
+    f.link_document(2025, "ticket.JPG", Some((1, y.entries[1].clone()))).unwrap();
+    let y = f.year(2025).unwrap();
+    assert_eq!((y.entries[0].documents.clone(), y.entries[1].documents.clone()), (vec!["facture.pdf".to_string()], vec!["ticket.JPG".to_string()]));
+    // the same document on two lines, or a missing one, is refused
+    let twice = Entry { documents: vec!["facture.pdf".into()], ..y.entries[1].clone() };
+    assert!(f.put_entry(2025, Some((1, y.entries[1].clone())), Some(twice)).is_err());
+    let missing = Entry { documents: vec!["absent.pdf".into()], ..y.entries[1].clone() };
+    assert!(f.put_entry(2025, Some((1, y.entries[1].clone())), Some(missing)).is_err());
+    assert_eq!(gap(), before, "documents do not move figures");
+
+    // a linked document is not deleted; once unlinked it is
+    assert!(f.delete_document(2025, "ticket.JPG").is_err());
+    f.link_document(2025, "ticket.JPG", None).unwrap();
+    f.delete_document(2025, "ticket.JPG").unwrap();
+    assert_eq!(f.documents(2025), ["facture (2).pdf", "facture.pdf"]);
+}
+
+fn compta_gap(f: &crate::folder::Folder) -> Decimal {
+    close(&f.assoc(2025).unwrap(), &f.year(2025).unwrap()).unwrap().gap()
 }

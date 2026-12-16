@@ -87,6 +87,7 @@ const yearPages = computed(() => [
   { to: 'depenses', label: 'Dépenses', icon: 'receipt_long' },
   { to: 'dettes', label: 'Dettes', icon: 'pending_actions', count: s.value?.payables?.length },
   { to: 'operations', label: 'Opérations bancaires', icon: 'account_balance', count: s.value?.entries?.length, warn: s.value?.todo },
+  { to: 'justificatifs', label: 'Justificatifs', icon: 'attach_file', count: s.value?.documents?.length },
 ]);
 const ASSOC_PAGES = [
   { to: 'proprietaires', label: 'Propriétaires et adresses', icon: 'contacts' },
