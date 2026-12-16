@@ -5,7 +5,7 @@
       <q-toolbar>
         <q-btn v-if="a.opened" flat round dense icon="menu" aria-label="Menu" @click="drawer = !drawer" />
         <q-toolbar-title class="text-weight-medium">{{ a.name || 'Compta ASL' }}</q-toolbar-title>
-        <q-btn v-if="a.opened" flat no-caps icon="undo" label="Annuler" :disable="!a.undoWhat" @click="undo">
+        <q-btn v-if="a.opened" flat no-caps icon="undo" label="Annuler" :disable="!a.undoWhat" @click="undo()">
           <q-tooltip>{{ a.undoWhat ? `Annuler la dernière action : ${a.undoWhat} (Ctrl+Z)` : 'Aucune action à annuler' }}</q-tooltip>
         </q-btn>
         <q-btn-dropdown v-if="a.opened && a.year" flat no-caps icon="description" label="Documents">
@@ -72,6 +72,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { useAccounts } from 'src/stores/accounts';
 import { read } from 'src/api';
 import { message } from 'src/format';
+import { confirm } from 'src/write';
 
 const a = useAccounts();
 const $q = useQuasar();
@@ -131,18 +132,15 @@ async function choose() {
   }
 }
 
-function undo() {
+async function undo() {
   const what = a.undoWhat;
-  if (!what) return;
-  $q.dialog({ title: 'Annuler la dernière action', message: `Annuler : ${what} ?`, cancel: 'Non', ok: 'Annuler l\'action', persistent: true })
-    .onOk(async () => {
-      try {
-        $q.notify({ type: 'positive', message: `Action annulée : ${await a.undo()}.` });
-        if (a.year && !a.years.includes(a.year)) await router.push(`/${a.defaultYear()}/synthese`);
-      } catch (e) {
-        $q.notify({ type: 'negative', message: message(e) });
-      }
-    });
+  if (!what || !(await confirm('Annuler la dernière action', `Annuler : ${what} ?`, "Annuler l'action"))) return;
+  try {
+    $q.notify({ type: 'positive', message: `Action annulée : ${await a.undo()}.` });
+    if (a.year && !a.years.includes(a.year)) await router.push(`/${a.defaultYear()}/synthese`);
+  } catch (e) {
+    $q.notify({ type: 'negative', message: message(e) });
+  }
 }
 
 // Ctrl+Z (⌘Z): undo the last action, except while typing (the field undoes its own text)
@@ -150,7 +148,7 @@ function onKey(ev: KeyboardEvent) {
   const typing = (ev.target as HTMLElement).closest?.('input, textarea, select');
   if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && ev.key.toLowerCase() === 'z' && !typing && a.undoWhat) {
     ev.preventDefault();
-    undo();
+    void undo();
   }
 }
 onMounted(() => document.addEventListener('keydown', onKey));
