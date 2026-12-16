@@ -19,13 +19,13 @@
       <q-select :model-value="filterWhat" :options="whatOptions" multiple emit-value map-options outlined dense options-dense
         :display-value="whatLabel" style="min-width: 260px" @update:model-value="pickWhat">
         <template #option="o">
-          <q-item v-bind="o.itemProps" :class="{ 'text-weight-medium': o.opt.group }">
+          <q-item v-bind="o.itemProps" :class="{ 'text-weight-medium': o.opt.group }" :style="o.opt.parent ? 'padding-left: 3.5rem' : ''">
             <q-item-section v-if="o.opt.group" side style="padding-right: 0">
               <q-btn flat round dense size="sm" :icon="openGroups.includes(o.opt.label) ? 'expand_more' : 'chevron_right'"
                 :aria-label="openGroups.includes(o.opt.label) ? 'Replier' : 'Déplier'" @click.stop.prevent="fold(o.opt.label)" />
             </q-item-section>
             <q-item-section side><q-icon :name="o.opt.checked ? 'check_box' : o.opt.checked === null ? 'indeterminate_check_box' : 'check_box_outline_blank'" :color="o.opt.checked === false ? 'grey-6' : 'primary'" /></q-item-section>
-            <q-item-section :style="o.opt.parent ? 'padding-left: 2.5rem' : ''">{{ o.opt.label }}</q-item-section>
+            <q-item-section>{{ o.opt.label }}</q-item-section>
             <q-item-section side><q-badge color="grey-4" text-color="dark" :label="o.opt.count" /></q-item-section>
           </q-item>
         </template>
