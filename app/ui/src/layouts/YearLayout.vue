@@ -2,7 +2,7 @@
      show the control figure above them; the association pages and the charts do without the summary
      (they stay reachable when the accounts have errors, to fix the rules). -->
 <template>
-  <q-page padding class="page">
+  <q-page padding>
     <template v-if="accounts">
       <q-banner v-if="a.error" class="bg-red-1 text-negative q-mb-md" rounded>{{ a.error }}</q-banner>
       <q-banner v-else-if="s?.errors.length" class="bg-red-1 text-negative q-mb-md" rounded>

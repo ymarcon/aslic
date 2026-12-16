@@ -1,6 +1,6 @@
 <!-- « Aide »: aide.md (public/), and the version of the app. -->
 <template>
-  <q-page padding class="page">
+  <q-page padding>
     <div class="row items-center q-mb-md">
       <q-btn flat no-caps icon="arrow_back" label="Retour" @click="router.back()" />
       <span class="text-grey-7 q-ml-md">Compta ASL, version {{ version }}</span>
