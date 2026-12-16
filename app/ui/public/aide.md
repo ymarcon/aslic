@@ -57,7 +57,7 @@ En haut, la barre d'outils :
 À gauche, le panneau de navigation (☰ le replie ou le déplie) :
 
 - le **sélecteur d'exercice** (2025, 2026…) et son état (en cours ou clôturé) ;
-- les pages de l'exercice : **Synthèse**, **Propriétaires**, **Dépenses**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter »), **Justificatifs** ;
+- les pages de l'exercice : **Synthèse**, **Propriétaires**, **Budget**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter »), **Justificatifs** ;
 - **Association** : les règles de l'exercice (propriétaires et adresses, répartition, courriers) ;
 - **Évolution** : les graphiques sur tous les exercices.
 
@@ -203,7 +203,7 @@ Les variantes :
 L'exercice va du 1er janvier au 31 décembre.
 
 1. **Préparer l'exercice suivant** : crée le dossier de l'année suivante, avec une copie des règles, le budget de l'année en cours comme base, et les soldes d'ouverture.
-2. **Voter le budget** en AG : saisir le budget et la date de l'AG (page Dépenses).
+2. **Voter le budget** en AG : saisir le budget et la date de l'AG (page Budget).
 3. **Appeler les charges** : Documents → Appels de charges.
 4. **Saisir ou importer les opérations bancaires** au fil de l'année, et les affecter.
 5. **En fin d'année**, saisir les dettes (factures attendues, estimation du déneigement de l'hiver).

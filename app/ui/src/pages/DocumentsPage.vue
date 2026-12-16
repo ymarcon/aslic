@@ -16,7 +16,7 @@
       <template #body-cell-entry="p">
         <q-td :props="p" style="min-width: 380px">
           <q-select v-if="edit" :model-value="p.row.entry" :options="shown" emit-value map-options outlined dense options-dense clearable
-            use-input input-debounce="0" placeholder="— non rattaché —" @filter="filter" @update:model-value="(i) => link(p.row, i)" />
+            use-input input-debounce="0" :placeholder="p.row.entry === null ? '— non rattaché —' : undefined" @filter="filter" @update:model-value="(i) => link(p.row, i)" />
           <template v-else>{{ p.row.entry === null ? '' : lineLabel(byIdx.get(p.row.entry)!) }}</template>
         </q-td>
       </template>

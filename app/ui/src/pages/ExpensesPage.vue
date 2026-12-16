@@ -32,7 +32,7 @@
 
     <template v-if="tb || tr">
       <h2 class="section">Répartition par rubrique</h2>
-      <div class="row q-gutter-lg items-start">
+      <div class="row items-start" style="gap: 24px">
         <DonutChart v-if="tb" :parts="pos('budget')" :total="tb" :title="`Budget ${s.year}`" />
         <DonutChart v-if="tr" :parts="pos('realized')" :total="tr" :title="`Réalisé ${s.year}${s.closed ? '' : ' (en cours)'}`" :sub="neg.length ? 'hors négatifs' : 'total'" />
         <q-markup-table flat dense class="col">

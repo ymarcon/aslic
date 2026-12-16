@@ -84,7 +84,7 @@ const s = computed(() => a.summary);
 const yearPages = computed(() => [
   { to: 'synthese', label: 'Synthèse', icon: 'dashboard' },
   { to: 'proprietaires', label: 'Propriétaires', icon: 'people', count: s.value?.members?.length },
-  { to: 'depenses', label: 'Dépenses', icon: 'receipt_long' },
+  { to: 'depenses', label: 'Budget', icon: 'receipt_long' },
   { to: 'dettes', label: 'Dettes', icon: 'pending_actions', count: s.value?.payables?.length },
   { to: 'operations', label: 'Opérations bancaires', icon: 'account_balance', count: s.value?.entries?.length, warn: s.value?.todo },
   { to: 'justificatifs', label: 'Justificatifs', icon: 'attach_file', count: s.value?.documents?.length },
