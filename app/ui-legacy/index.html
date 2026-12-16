@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Compta ASL</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1 id="name">Compta ASL</h1>
+    <select id="year" aria-label="Exercice" hidden></select>
+    <span class="spacer"></span>
+    <details id="docs" class="menu" hidden>
+      <summary>Documents</summary>
+      <div>
+        <button id="calls" title="Appels de charges : un PDF par propriétaire">Appels de charges (PDF)</button>
+        <button id="statements" title="Arrêtés des comptes : un PDF par propriétaire">Arrêtés des comptes (PDF)</button>
+        <button id="situation" title="Situation des propriétaires au 31/12 : un seul PDF pour tous, à envoyer avant l'AG">Situation des propriétaires (PDF)</button>
+        <button id="xlsx" title="Exporter l'exercice dans un classeur (XLSX)">Exporter l'exercice (XLSX)</button>
+      </div>
+    </details>
+    <button id="assoc" hidden title="Propriétaires, adresses et clés de répartition">Association…</button>
+    <button id="undo" hidden disabled>↶ Annuler</button>
+    <button id="help" title="Mode d'emploi de l'application">Aide</button>
+    <button id="open" title="Ouvrir le dossier d'une association">Ouvrir…</button>
+  </header>
+  <main id="main">
+    <p class="empty">Ouvrez le dossier de l'association : celui qui contient un dossier par exercice (<code>2025</code>, <code>2026</code>…).</p>
+  </main>
+  <script src="main.js"></script>
+  <script src="settings.js"></script>
+  <script src="edit.js"></script>
+  <script src="sort.js"></script>
+  <script src="charts.js"></script>
+  <script src="help.js"></script>
+</body>
+</html>
