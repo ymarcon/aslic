@@ -45,15 +45,15 @@
             </div>
           </q-item-section>
         </q-item>
+        <q-item-label header>Association {{ a.year }}</q-item-label>
+        <q-item v-for="p in ASSOC_PAGES" :key="p.to" clickable :to="`/${a.year}/association/${p.to}`">
+          <q-item-section avatar><q-icon :name="p.icon" /></q-item-section>
+          <q-item-section>{{ p.label }}</q-item-section>
+        </q-item>
         <q-item-label header>Tous les exercices</q-item-label>
         <q-item clickable :to="`/${a.year}/evolution`">
           <q-item-section avatar><q-icon name="show_chart" /></q-item-section>
           <q-item-section>Évolution</q-item-section>
-        </q-item>
-        <q-item-label header>Association ({{ a.year }})</q-item-label>
-        <q-item v-for="p in ASSOC_PAGES" :key="p.to" clickable :to="`/${a.year}/association/${p.to}`">
-          <q-item-section avatar><q-icon :name="p.icon" /></q-item-section>
-          <q-item-section>{{ p.label }}</q-item-section>
         </q-item>
       </q-list>
     </q-drawer>
