@@ -56,8 +56,8 @@ En haut, la barre d'outils :
 
 - le **sélecteur d'exercice** (2025, 2026…) et son état (en cours ou clôturé) ;
 - les pages de l'exercice : **Synthèse**, **Propriétaires**, **Dépenses**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter ») ;
-- **Évolution** : les graphiques sur tous les exercices ;
-- **Association** : les règles de l'exercice (propriétaires et adresses, répartition, courriers).
+- **Association** : les règles de l'exercice (propriétaires et adresses, répartition, courriers) ;
+- **Évolution** : les graphiques sur tous les exercices.
 
 La page **Synthèse** résume l'exercice en quatre cartes : banque au 1er janvier, banque d'après les opérations saisies, dépenses réalisées comparées au budget, dettes fournisseurs. Elle porte aussi les actions sur l'exercice : **Clôturer**, **Rouvrir**, **Préparer l'exercice suivant**.
 
