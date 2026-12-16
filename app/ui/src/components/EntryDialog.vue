@@ -5,10 +5,10 @@
     <q-card style="min-width: 640px">
       <q-card-section class="text-h6">{{ line ? (line.todo ? 'Affecter l\'opération' : 'Modifier l\'opération') : 'Nouvelle opération' }}</q-card-section>
       <q-card-section class="q-gutter-md">
-        <div class="row q-gutter-md items-start">
+        <div class="row no-wrap items-start" style="gap: 16px">
           <DateInput v-model="f.date" label="Date" />
           <q-btn-toggle v-model="f.sign" no-caps unelevated toggle-color="primary" :options="[{ label: 'Sortie', value: -1 }, { label: 'Entrée', value: 1 }]" />
-          <q-input v-model="f.amount" outlined dense label="Montant" placeholder="0,00" input-class="num" suffix="€" style="width: 11rem" />
+          <q-input v-model="f.amount" outlined dense label="Montant" placeholder="0,00" input-class="num" suffix="€" class="col" />
         </div>
         <q-input v-model="f.label" outlined dense label="Libellé" />
         <q-select v-model="f.assign" :options="shown" emit-value map-options outlined dense label="Affectation"
