@@ -45,17 +45,23 @@ L'application rouvre d'elle-même le dernier dossier utilisé, sur le dernier ex
 
 ## L'écran principal
 
-En haut :
+En haut, la barre d'outils :
 
-- le **sélecteur d'exercice** (2025, 2026…) ;
-- **Documents ▾** : les PDF et l'export du classeur ;
-- **Association…** : les règles de l'exercice (propriétaires, répartition, textes des courriers) ;
 - **↶ Annuler** : reprend la dernière action ;
-- **Aide** : cette page.
+- **Documents ▾** : les PDF et l'export du classeur ;
+- **Aide** : cette page ;
+- **Ouvrir…** : un autre dossier d'association.
 
-Sous l'en-tête, quatre cartes résument l'exercice : banque au 1er janvier, banque d'après les opérations saisies, dépenses réalisées comparées au budget, dettes fournisseurs.
+À gauche, le panneau de navigation (☰ le replie ou le déplie) :
 
-La ligne **Contrôle** vérifie que *banque − soldes des propriétaires − dettes* reste égal à sa valeur du 1er janvier. En vert, tout est cohérent. En rouge, une opération manque ou est mal saisie.
+- le **sélecteur d'exercice** (2025, 2026…) et son état (en cours ou clôturé) ;
+- les pages de l'exercice : **Synthèse**, **Propriétaires**, **Dépenses**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter ») ;
+- **Association** : les règles de l'exercice (propriétaires et adresses, répartition, courriers) ;
+- **Évolution** : les graphiques sur tous les exercices.
+
+La page **Synthèse** résume l'exercice en quatre cartes : banque au 1er janvier, banque d'après les opérations saisies, dépenses réalisées comparées au budget, dettes fournisseurs. Elle porte aussi les actions sur l'exercice : **Clôturer**, **Rouvrir**, **Préparer l'exercice suivant**.
+
+En haut de chaque page de l'exercice, la ligne **Contrôle** vérifie que *banque − soldes des propriétaires − dettes* reste égal à sa valeur du 1er janvier. En vert, tout est cohérent. En rouge, une opération manque ou est mal saisie.
 
 ## Propriétaires
 
@@ -108,7 +114,7 @@ Une opération non affectée apparaît **« à affecter »**. L'exercice ne peut
 
 **Importer (CSV)…** lit un fichier au format du tableau « Compta » : colonnes *Propriétaire, Date, Libellé, Dépenses, Versements, Qualification*, séparées par des virgules ou des points-virgules. Une opération déjà présente (même date, même libellé, même montant) n'est pas ajoutée une deuxième fois : on peut réimporter le même fichier sans risque. Les lignes refusées sont listées avec la raison.
 
-On peut aussi saisir une opération à la main avec **+ Ajouter une opération**.
+On peut aussi saisir une opération à la main avec **Ajouter une opération** : la saisie se fait dans une fenêtre (date, sens, montant, libellé, affectation). **Affecter** ou ✎ ouvre la même fenêtre pour une opération existante.
 
 ### Suggestions d'affectation
 
@@ -130,7 +136,7 @@ Le montant payé peut différer de l'estimation. La différence (*payé − esti
 ### Filtrer
 
 - **Rechercher** : libellé, date, montant…
-- **Affectation ▾** : une ou plusieurs affectations, ou des groupes entiers (tous les propriétaires, toutes les dépenses…). Les groupes se déplient avec ▸.
+- **Affectation ▾** : une ou plusieurs affectations, ou des groupes entiers (tous les propriétaires, toutes les dépenses…). Cocher un groupe coche toutes ses affectations ; ▸ le déplie pour choisir parmi elles.
 - Les cartes au-dessus de la liste donnent le nombre d'opérations affichées, le total des crédits, des débits et le solde.
 
 ## Évolution
@@ -150,13 +156,13 @@ Les arrêtés et la situation portent la mention **PROVISOIRE** tant que les com
 
 ## Règles de l'association
 
-**Association…** ouvre les règles de l'exercice affiché :
+La section **Association** du panneau de gauche donne les règles de l'exercice affiché :
 
-- **Propriétaires** : identifiant, nom, adresse, modèle de courrier. Un propriétaire qui figure dans les comptes de l'exercice ne peut pas être supprimé.
+- **Propriétaires et adresses** : identifiant, nom, adresse, modèle de courrier. Un propriétaire qui figure dans les comptes de l'exercice ne peut pas être supprimé.
 - **Répartition** : la clé de répartition (voir [Les millièmes](#les-milliemes)). Les millièmes sont recalculés pendant la saisie.
 - **Courriers** : nom, adresse et ville de l'association, textes des courriers (voir ci-dessous).
 
-Tout est enregistré ensemble avec **Enregistrer**.
+Les trois pages modifient les mêmes règles, enregistrées ensemble avec **Enregistrer**. Quitter ces pages avec des modifications non enregistrées demande confirmation.
 
 Les règles d'un exercice clôturé ne sont plus modifiables (le rouvrir d'abord). Une modification est refusée si elle rendait les comptes de l'exercice incohérents.
 
@@ -175,7 +181,7 @@ Variables possibles dans les textes :
 Les variantes :
 
 - **anticipation** : utilisée tant que le budget n'est pas voté (pas de date d'AG) ;
-- **copro** (ou autre nom) : pour les propriétaires à qui ce modèle est attribué dans l'onglet **Propriétaires** de cette page.
+- **copro** (ou autre nom) : pour les propriétaires à qui ce modèle est attribué dans la page **Propriétaires et adresses**.
 
 **Aperçu appel** et **Aperçu arrêté** produisent le courrier du premier propriétaire, pour vérifier la mise en page (les modifications en cours sont d'abord enregistrées).
 
@@ -184,7 +190,7 @@ Les variantes :
 L'exercice va du 1er janvier au 31 décembre.
 
 1. **Préparer l'exercice suivant** : crée le dossier de l'année suivante, avec une copie des règles, le budget de l'année en cours comme base, et les soldes d'ouverture.
-2. **Voter le budget** en AG : saisir le budget et la date de l'AG (onglet Dépenses).
+2. **Voter le budget** en AG : saisir le budget et la date de l'AG (page Dépenses).
 3. **Appeler les charges** : Documents → Appels de charges.
 4. **Saisir ou importer les opérations bancaires** au fil de l'année, et les affecter.
 5. **En fin d'année**, saisir les dettes (factures attendues, estimation du déneigement de l'hiver).
@@ -237,7 +243,7 @@ Le réalisé d'un poste = dépenses affectées à ce poste + dettes saisies dans
 Une opération manque, est en double ou a un mauvais montant. Comparer le total des opérations avec le relevé bancaire, puis les soldes au 1er janvier avec la clôture de l'exercice précédent.
 
 **Un propriétaire a vendu son lot en cours d'année.**
-Dans *Association…*, attribuer le lot au nouveau propriétaire (dans l'exercice concerné). Puis, dans l'onglet Propriétaires, ajouter un **transfert** du solde du vendeur vers l'acheteur si c'est ce qui a été convenu.
+Dans *Association → Répartition*, attribuer le lot au nouveau propriétaire (dans l'exercice concerné). Puis, dans la page Propriétaires, ajouter un **transfert** du solde du vendeur vers l'acheteur si c'est ce qui a été convenu.
 
 **Le déneigement a coûté moins que l'estimation.**
 C'est normal : en réglant la dette, la différence apparaît en négatif dans le réalisé du déneigement de l'année du paiement. Elle revient aux propriétaires par leur quote-part.
