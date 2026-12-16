@@ -20,8 +20,12 @@
         :display-value="whatLabel" style="min-width: 260px" @update:model-value="pickWhat">
         <template #option="o">
           <q-item v-bind="o.itemProps" :class="{ 'text-weight-medium': o.opt.group }">
+            <q-item-section v-if="o.opt.group" side style="padding-right: 0">
+              <q-btn flat round dense size="sm" :icon="openGroups.includes(o.opt.label) ? 'expand_more' : 'chevron_right'"
+                :aria-label="openGroups.includes(o.opt.label) ? 'Replier' : 'Déplier'" @click.stop.prevent="fold(o.opt.label)" />
+            </q-item-section>
             <q-item-section side><q-icon :name="o.opt.checked ? 'check_box' : o.opt.checked === null ? 'indeterminate_check_box' : 'check_box_outline_blank'" :color="o.opt.checked === false ? 'grey-6' : 'primary'" /></q-item-section>
-            <q-item-section :style="o.opt.group ? '' : 'padding-left: 1rem'">{{ o.opt.label }}</q-item-section>
+            <q-item-section :style="o.opt.parent ? 'padding-left: 2.5rem' : ''">{{ o.opt.label }}</q-item-section>
             <q-item-section side><q-badge color="grey-4" text-color="dark" :label="o.opt.count" /></q-item-section>
           </q-item>
         </template>
@@ -73,7 +77,7 @@ import EntryDialog from 'components/EntryDialog.vue';
 import { useAccounts } from 'src/stores/accounts';
 import { read } from 'src/api';
 import { fixed, message, money } from 'src/format';
-import { filterText, filterWhat } from 'src/filters';
+import { filterText, filterWhat, openGroups } from 'src/filters';
 import { amount, date, text } from 'src/table';
 import type { Entry } from 'src/types';
 import { confirm, run } from 'src/write';
@@ -120,11 +124,14 @@ const whatOptions = computed(() => {
     ...groups.flatMap((g) => {
       const on = g.names.filter((w) => sel.has(w)).length;
       const checked = on === g.names.length ? true : on ? null : false; // null: half-ticked
-      return [{ value: `group:${g.title}`, label: g.title, group: true, checked, count: g.names.reduce((t, w) => t + count.get(w)!, 0) }, ...g.names.map(item)];
+      const head = { value: `group:${g.title}`, label: g.title, group: true, checked, count: g.names.reduce((t, w) => t + count.get(w)!, 0) };
+      return [head, ...(openGroups.value.includes(g.title) ? g.names.map((w) => ({ ...item(w), parent: g.title })) : [])];
     }),
     ...other.map(item),
   ];
 });
+const fold = (title: string) =>
+  (openGroups.value = openGroups.value.includes(title) ? openGroups.value.filter((g) => g !== title) : [...openGroups.value, title]);
 function pickWhat(v: string[]) {
   const g = v.find((x) => x.startsWith('group:')) ;
   if (!g) return (filterWhat.value = v);

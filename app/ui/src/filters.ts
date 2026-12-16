@@ -3,3 +3,4 @@ import { ref } from 'vue';
 
 export const filterText = ref('');
 export const filterWhat = ref<string[]>([]);
+export const openGroups = ref<string[]>([]); // assignment groups unfolded in the list

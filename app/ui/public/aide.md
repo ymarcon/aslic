@@ -136,7 +136,7 @@ Le montant payé peut différer de l'estimation. La différence (*payé − esti
 ### Filtrer
 
 - **Rechercher** : libellé, date, montant…
-- **Affectation ▾** : une ou plusieurs affectations, ou des groupes entiers (tous les propriétaires, toutes les dépenses…). Cocher un groupe coche toutes ses affectations.
+- **Affectation ▾** : une ou plusieurs affectations, ou des groupes entiers (tous les propriétaires, toutes les dépenses…). Cocher un groupe coche toutes ses affectations ; ▸ le déplie pour choisir parmi elles.
 - Les cartes au-dessus de la liste donnent le nombre d'opérations affichées, le total des crédits, des débits et le solde.
 
 ## Évolution
