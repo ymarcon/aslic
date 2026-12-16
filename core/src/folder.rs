@@ -145,6 +145,16 @@ impl Folder {
         Ok(self.assoc(last)?.name)
     }
 
+    /// Winter temperatures (`hivers.toml`), if the folder has them.
+    pub fn winters(&self) -> Result<Option<Winters>> {
+        let p = self.dir.join("hivers.toml");
+        if !p.exists() {
+            return Ok(None);
+        }
+        let s = std::fs::read_to_string(&p).with_context(|| p.display().to_string())?;
+        Ok(Some(toml::from_str(&s).with_context(|| p.display().to_string())?))
+    }
+
     pub fn year(&self, year: i32) -> Result<Year> {
         self.try_year(year)?.with_context(|| format!("exercice {year} introuvable"))
     }

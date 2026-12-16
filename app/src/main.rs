@@ -67,6 +67,7 @@ fn open(dir: String) -> R {
 #[tauri::command]
 fn evolution(dir: String) -> R {
     let f = folder(&dir)?;
+    let winters = f.winters().map_err(err)?;
     let mut years = vec![];
     for year in f.years() {
         let (a, y) = (f.assoc(year).map_err(err)?, f.year(year).map_err(err)?);
@@ -91,6 +92,8 @@ fn evolution(dir: String) -> R {
             "bank": c.bank,
             "balances": c.balances.values().sum::<Decimal>(),
             "debts": c.open_payables.iter().map(|p| p.amount).sum::<Decimal>(),
+            // mean temperature of the winter starting this year, for the chart of `group` (hivers.toml)
+            "winter": winters.as_ref().and_then(|w| Some(json!({ "group": w.group, "temperature": w.temperatures.get(&year.to_string())? }))),
         }));
     }
     Ok(json!(years))

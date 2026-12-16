@@ -279,6 +279,16 @@ impl Entry {
     }
 }
 
+/// `hivers.toml`, at the root of the association folder (optional, edited by hand): mean temperature
+/// of the winter that starts in each fiscal year, drawn on the chart of the snow-removal `group`.
+/// Not in the year folders: a closed year is read-only, and a new year copies the previous rules.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Winters {
+    pub group: String,
+    /// Fiscal year → °C (TOML keys are strings: `2025 = 0.8`).
+    pub temperatures: BTreeMap<String, f64>,
+}
+
 impl Association {
     pub fn load(path: &Path) -> Result<Self> {
         let s = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;

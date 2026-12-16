@@ -38,4 +38,5 @@ export interface Doc { name: string; entry: number | null }
 export interface YearFigures {
   year: number; closed: boolean; budget: Amount; realized: Amount; groups: { label: string; amount: Amount }[];
   bank: Amount; balances: Amount; debts: Amount;
+  winter: { group: string; temperature: number } | null;
 }

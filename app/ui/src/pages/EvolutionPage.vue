@@ -19,7 +19,7 @@
       <div class="multiples">
         <div v-for="g in groups" :key="g.name">
           <h3 class="section">{{ g.name }}</h3>
-          <LineChart :years="ys" :series="[g]" :width="small" :height="160" :domain="domain" :current="a.year" />
+          <LineChart :years="ys" :series="[g]" :width="small" :height="160" :domain="domain" :current="a.year" :temp="temp(g.name)" />
         </div>
       </div>
       <FiguresTable :years="ys" :rows="groups" />
@@ -65,6 +65,11 @@ const groups = computed(() => {
   const labels = [...new Set(ys.value!.toReversed().flatMap((y) => y.groups.map((g) => g.label)))];
   return labels.map((l) => ({ name: l, color: SERIES[0]!, values: ys.value!.map((y) => Number(y.groups.find((g) => g.label === l)?.amount ?? 0)) }));
 });
+// mean winter temperature (hivers.toml), on the chart of its group
+function temp(group: string) {
+  const values = ys.value!.map((y) => (y.winter?.group === group ? y.winter.temperature : null));
+  return values.some((v) => v !== null) ? { name: 'Température moyenne de l\'hiver', color: SERIES[1]!, values } : null;
+}
 const domain = computed<[number, number]>(() => {
   const flat = groups.value.flatMap((g) => g.values);
   return [Math.min(0, ...flat), Math.max(0, ...flat)];

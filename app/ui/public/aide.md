@@ -156,6 +156,16 @@ On peut aussi rattacher les justificatifs depuis la fiche d'une opération (cham
 
 Des graphiques sur tous les exercices du dossier : budget et dépenses réalisées, trésorerie au 31 décembre (banque, soldes des propriétaires, dettes), dépenses réalisées par rubrique. Survoler une année affiche ses chiffres ; **Voir les chiffres** les donne en tableau. Une année marquée « \* » n'est pas clôturée : ses chiffres sont provisoires.
 
+Le graphique d'une rubrique peut montrer aussi la **température moyenne de l'hiver** (ligne pointillée, échelle en °C à droite), pour comparer le déneigement au froid. Les valeurs se saisissent à la main dans un fichier `hivers.toml`, à la racine du dossier de l'association :
+
+```
+group = "Déneigement"   # la rubrique du graphique
+
+[temperatures]          # exercice = °C de l'hiver qui commence en décembre de cet exercice
+2024 = 0.4
+2025 = 0.8
+```
+
 ## Documents
 
 Le menu **Documents ▾** :

@@ -269,6 +269,11 @@ fn year_cycle_close_reopen_and_next_budget() {
     y2025.save(&dir.join("2025.json")).unwrap();
     let f = Folder::open(&dir).unwrap();
 
+    // winter temperatures: optional file at the root
+    assert_eq!(f.winters().unwrap(), None);
+    std::fs::write(dir.join("hivers.toml"), "group = \"Route\"\n[temperatures]\n2025 = -0.5\n").unwrap();
+    assert_eq!(f.winters().unwrap().unwrap().temperatures["2025"], -0.5);
+
     // prepare 2026 before closing 2025: opening follows 2025
     f.create_next(2025).unwrap();
     assert_eq!(f.years(), vec![2025, 2026]);
