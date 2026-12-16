@@ -49,7 +49,7 @@
           <template v-else>{{ p.row.what }}</template>
         </q-td>
       </template>
-      <template #body-cell-amount="p"><q-td :props="p"><Bal :v="p.value" /></q-td></template>
+      <template #body-cell-amount="p"><q-td :props="p"><Bal :v="p.row.amount" /></q-td></template>
       <template #body-cell-actions="p">
         <q-td :props="p">
           <template v-if="edit">

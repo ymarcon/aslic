@@ -7,10 +7,10 @@
         <q-td :props="p">{{ p.value }}<q-tooltip v-if="!assigned.has(p.row.id)">Aucune opération bancaire affectée à ce propriétaire</q-tooltip></q-td>
       </template>
       <template v-for="k in ['opening', 'transfers', 'closing']" :key="k" #[`body-cell-${k}`]="p">
-        <q-td :props="p"><Bal :v="p.value" /></q-td>
+        <q-td :props="p"><Bal :v="p.row[k]" /></q-td>
       </template>
       <template #body-cell-due="p">
-        <q-td :props="p" :class="{ neg: Number(p.value) > 0 }">{{ p.value === undefined ? '' : money(p.value) }}</q-td>
+        <q-td :props="p" :class="{ neg: Number(p.row.due) > 0 }">{{ p.value }}</q-td>
       </template>
       <template #bottom-row>
         <q-tr class="total">
