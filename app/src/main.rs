@@ -218,6 +218,11 @@ fn summary(dir: String, year: i32) -> R {
         "entries": entries,
         "transfers": transfers,
         "todo": y.entries.iter().filter(|e| e.is_unassigned()).count(),
+        // supporting documents, with the bank line each is linked to (idx, or null)
+        "documents": f.documents(year).into_iter().map(|d| {
+            let entry = y.entries.iter().position(|e| e.documents.contains(&d));
+            json!({ "name": d, "entry": entry })
+        }).collect::<Vec<_>>(),
         "carry": f.carry_differences(year).map_err(err)?,
         "options": options,
     }))
@@ -305,6 +310,43 @@ fn put_entry(dir: String, year: i32, index: Option<usize>, original: Option<Valu
     };
     let new = entry.map(parse).transpose()?;
     act(&dir, what, |f| f.put_entry(year, at, new))
+}
+
+/// Copies PDFs or images into <dir>/<year>/justificatifs/; returns their names there.
+/// Not undoable (« Annuler » covers the accounts, not files): a document is deleted instead.
+#[tauri::command]
+fn add_documents(dir: String, year: i32, files: Vec<String>) -> R {
+    let files: Vec<std::path::PathBuf> = files.into_iter().map(Into::into).collect();
+    Ok(json!(folder(&dir)?.add_documents(year, &files).map_err(err)?))
+}
+
+/// Deletes a document no bank line refers to.
+#[tauri::command]
+fn delete_document(dir: String, year: i32, name: String) -> R {
+    folder(&dir)?.delete_document(year, &name).map_err(err)?;
+    Ok(json!(null))
+}
+
+/// Links a document to a bank line (index + line as last read), or to none (index None).
+#[tauri::command]
+fn link_document(dir: String, year: i32, name: String, index: Option<usize>, original: Option<Value>) -> R {
+    let what = match index {
+        Some(_) => format!("rattachement du justificatif « {name} » à l'opération{}", line_name(&original)),
+        None => format!("détachement du justificatif « {name} »"),
+    };
+    let at = match (index, original) {
+        (Some(i), Some(o)) => Some((i, parse(o)?)),
+        _ => None,
+    };
+    act(&dir, what, |f| f.link_document(year, &name, at))
+}
+
+/// Opens a document in the system viewer.
+#[tauri::command]
+fn open_document(dir: String, year: i32, name: String) -> R {
+    let p = folder(&dir)?.document(year, &name).map_err(err)?;
+    tauri_plugin_opener::open_path(&p, None::<&str>).map_err(|e| e.to_string())?;
+    Ok(json!(null))
 }
 
 /// Add (id None), replace or delete (payable None) a debt of this year.
@@ -395,7 +437,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![open, summary, evolution, import_csv, letters, situation, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, preview_letter, export_xlsx, put_entry, put_payable, put_transfer, last_action, undo])
+        .invoke_handler(tauri::generate_handler![open, summary, evolution, import_csv, letters, situation, close_year, reopen_year, create_next, set_budget, get_assoc, save_assoc, preview_shares, preview_letter, export_xlsx, put_entry, put_payable, put_transfer, add_documents, delete_document, link_document, open_document, last_action, undo])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

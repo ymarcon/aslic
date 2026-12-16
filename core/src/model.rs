@@ -237,6 +237,10 @@ pub struct Entry {
     /// Why an imported line could not be assigned (shown until it is).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Supporting documents (invoice, receipt): file names in `<year>/justificatifs/`.
+    /// A document belongs to one line at most.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

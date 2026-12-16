@@ -65,7 +65,13 @@ pub fn validate(assoc: &Association, y: &Year) -> Vec<String> {
     let mut errs = Vec::new();
     let open: Vec<&str> = y.opening.payables.iter().map(|p| p.id.as_str()).collect();
     let mut settled = std::collections::HashSet::new();
+    let mut documents = std::collections::HashSet::new();
     for e in &y.entries {
+        for d in &e.documents {
+            if !documents.insert(d) {
+                errs.push(format!("justificatif « {d} » rattaché à plusieurs opérations"));
+            }
+        }
         if e.amount.is_zero() {
             errs.push(format!("« {} » : montant nul", e.label));
         }

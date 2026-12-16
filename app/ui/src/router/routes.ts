@@ -1,7 +1,7 @@
 import type { RouteRecordRaw } from 'vue-router';
 
 // Pages of a year: /2026/operations… The year in the address is the one shown.
-export const YEAR_PAGES = ['synthese', 'proprietaires', 'depenses', 'dettes', 'operations', 'evolution',
+export const YEAR_PAGES = ['synthese', 'proprietaires', 'depenses', 'dettes', 'operations', 'justificatifs', 'evolution',
   'association/proprietaires', 'association/repartition', 'association/courriers'];
 
 const routes: RouteRecordRaw[] = [
@@ -21,6 +21,7 @@ const routes: RouteRecordRaw[] = [
           { path: 'depenses', component: () => import('pages/ExpensesPage.vue') },
           { path: 'dettes', component: () => import('pages/PayablesPage.vue') },
           { path: 'operations', component: () => import('pages/EntriesPage.vue') },
+          { path: 'justificatifs', component: () => import('pages/DocumentsPage.vue') },
           { path: 'evolution', component: () => import('pages/EvolutionPage.vue') },
           {
             path: 'association',

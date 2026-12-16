@@ -9,7 +9,7 @@ export interface Category {
   id: string; group: string; label: string; budget: Amount; realized: Amount; prev_budget: Amount; prev_realized: Amount;
 }
 export interface RawEntry {
-  date: string; label: string; amount: Amount; member?: string; category?: string; settles?: string | string[]; note?: string;
+  date: string; label: string; amount: Amount; member?: string; category?: string; settles?: string | string[]; note?: string; documents?: string[];
 }
 export interface Suggestion { label: string; why: string; entry: RawEntry }
 export interface Entry {
@@ -31,7 +31,10 @@ export interface Summary {
   gap_opening: Amount; gap: Amount; budget_total: Amount; realized_total: Amount; members: Member[];
   categories: Category[]; payables: Payable[]; entries: Entry[]; transfers: Transfer[]; todo: number;
   carry: string[]; options: Options;
+  documents: Doc[];
 }
+/** A supporting document of the year and the bank line (idx) it is linked to. */
+export interface Doc { name: string; entry: number | null }
 export interface YearFigures {
   year: number; closed: boolean; budget: Amount; realized: Amount; groups: { label: string; amount: Amount }[];
   bank: Amount; balances: Amount; debts: Amount;

@@ -1,5 +1,5 @@
 <!-- Opérations bancaires: the year's bank lines, filters, totals of what is shown, assignment
-     suggestions, CSV import. Lines are added and changed in EntryDialog. -->
+     suggestions, CSV import, supporting documents. Lines are added and changed in EntryDialog. -->
 <template>
   <div v-if="s">
     <q-card v-if="edit" flat bordered class="q-mb-md"><q-card-section class="row items-center q-gutter-sm">
@@ -53,6 +53,19 @@
           <template v-else>{{ p.row.what }}</template>
         </q-td>
       </template>
+      <template #body-cell-label="p">
+        <q-td :props="p" style="white-space: normal">
+          {{ p.row.label }}
+          <q-btn v-if="p.row.raw.documents?.length" flat dense size="sm" icon="attach_file" color="primary" :label="String(p.row.raw.documents.length)">
+            <q-tooltip>Justificatifs</q-tooltip>
+            <q-menu><q-list dense>
+              <q-item v-for="d in p.row.raw.documents" :key="d" v-close-popup clickable @click="openDocument(d)">
+                <q-item-section>{{ d }}</q-item-section>
+              </q-item>
+            </q-list></q-menu>
+          </q-btn>
+        </q-td>
+      </template>
       <template #body-cell-amount="p"><q-td :props="p"><Bal :v="p.row.amount" /></q-td></template>
       <template #body-cell-actions="p">
         <q-td :props="p">
@@ -81,6 +94,7 @@ import { filterText, filterWhat, openGroups } from 'src/filters';
 import { amount, date, text } from 'src/table';
 import type { Entry } from 'src/types';
 import { confirm, run } from 'src/write';
+import { openDocument } from 'src/documents';
 
 const a = useAccounts();
 const $q = useQuasar();
@@ -97,7 +111,7 @@ const plain = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerC
 function shown(e: Entry) {
   if (filterWhat.value.length && !filterWhat.value.includes(whatOf(e))) return false;
   // every word typed must appear somewhere: date, description, assignment, note, amount (1489,40 or 1 489,40)
-  const hay = plain([e.date, e.label, whatOf(e), e.note ?? '', e.amount, money(e.amount), money(e.amount).replace(/\s/g, '')].join(' '));
+  const hay = plain([e.date, e.label, whatOf(e), e.note ?? '', ...(e.raw.documents ?? []), e.amount, money(e.amount), money(e.amount).replace(/\s/g, '')].join(' '));
   return plain(filterText.value ?? '').split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 const rows = computed(() => s.value.entries.filter(shown));
