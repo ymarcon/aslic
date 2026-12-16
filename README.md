@@ -15,7 +15,7 @@ Pensée pour des trésoriers bénévoles : une seule application à installer (W
 - **Export XLSX** de l'exercice.
 - **Graphiques** : évolution sur plusieurs exercices, répartition des dépenses.
 - **Annuler** les dernières actions (Ctrl+Z).
-- **Aide** intégrée ([`app/ui/aide.md`](app/ui/aide.md)).
+- **Aide** intégrée ([`app/ui/public/aide.md`](app/ui/public/aide.md)).
 
 Les montants sont répartis au centime près : la somme des parts est toujours exactement égale au total.
 
@@ -63,7 +63,9 @@ Ce sont des fichiers texte : on peut les sauvegarder, les copier pour transmettr
   sudo apt install libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
   ```
 
-L'interface est en HTML et JavaScript simples, sans étape de construction ni dépendance npm.
+- [Node.js](https://nodejs.org) 22 ou plus, et `cargo install tauri-cli`.
+
+L'interface est écrite en Vue 3 et [Quasar](https://quasar.dev) (TypeScript), dans `app/ui/`. Une fois : `npm install` dans `app/ui/`.
 
 ### Organisation
 
@@ -72,7 +74,8 @@ L'interface est en HTML et JavaScript simples, sans étape de construction ni d�
 | `core/` | bibliothèque `aslic-core` : modèle, règles de calcul (`compta.rs`), import CSV, suggestions, PDF (Typst), export XLSX, annulation |
 | `core/templates/` | mise en page des PDF (Typst) |
 | `core/fonts/` | police Carlito, embarquée dans les PDF (licence OFL) |
-| `app/` | application Tauri : commandes (`src/main.rs`) et interface (`ui/`) |
+| `app/` | application Tauri : commandes (`src/main.rs`) |
+| `app/ui/` | interface Vue 3 + Quasar : pages (`src/pages/`), mise en page (`src/layouts/`), aide (`public/aide.md`) |
 | `.github/workflows/` | intégration continue et construction des installateurs |
 
 Toutes les règles de calcul sont dans `core/src/compta.rs` ; l'interface ne fait qu'afficher les chiffres qu'elle reçoit.
@@ -80,14 +83,15 @@ Toutes les règles de calcul sont dans `core/src/compta.rs` ; l'interface ne fai
 ### Commandes
 
 ```sh
-cargo run -p aslic                       # lancer l'application
+cd app && cargo tauri dev                # lancer l'application (l'interface se recharge à chaque modification)
 cargo test --workspace                   # tests
 cargo clippy --workspace --all-targets   # vérifications
+cd app/ui && npm run check               # vérification des types de l'interface
 ```
 
 Les tests qui portent sur de vrais comptes lisent `data/asl/` s'il existe. Ce dossier n'est pas versionné (données personnelles) : sans lui, ces tests sont ignorés.
 
-Pour construire un installateur localement : `cargo install tauri-cli`, puis `cargo tauri build` dans `app/`.
+Pour construire un installateur localement : `cargo tauri build` dans `app/`.
 
 ### Publier une version
 

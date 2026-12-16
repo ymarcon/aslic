@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents working on this repository. User-facing docs are in French (`README.md`, `app/ui/aide.md`); code, comments and commit messages are in English.
+Guidance for coding agents working on this repository. User-facing docs are in French (`README.md`, `app/ui/public/aide.md`); code, comments and commit messages are in English.
 
 ## What this is
 
@@ -16,21 +16,22 @@ A Tauri 2 desktop app that keeps the accounts of a French neighbourhood associat
   - `tests.rs`: the tests.
 - `app/`: the Tauri shell.
   - `src/main.rs`: thin `#[tauri::command]` wrappers around `core`, returning JSON.
-  - `ui/`: plain HTML/CSS/JS, **no build step, no npm, no framework**.
-    - `main.js`: main screen.
-    - `edit.js`: editing.
-    - `settings.js`: Association page.
-    - `charts.js`: SVG charts.
-    - `help.js` + `aide.md`: in-app help.
-    - `sort.js`: table sorting.
+  - `ui/`: Vue 3 + Quasar (TypeScript, Quasar CLI with Vite, Pinia, vue-router in hash mode). Built to `ui/dist/spa`, which Tauri loads.
+    - `src/layouts/MainLayout.vue`: toolbar (undo, documents, help, open) and the left drawer (year selector, year pages, association pages).
+    - `src/layouts/YearLayout.vue`: loads the year's summary when `/:year/...` changes; shows the control figure. `AssocLayout.vue`: the year's rules being edited.
+    - `src/pages/`: one page per drawer item; `src/components/`: dialogs (bank line, debt, transfer), date input, SVG charts (no chart library).
+    - `src/stores/accounts.ts`: folder, years, summary, undo; `write()` runs a command that changes files, then reloads. `src/stores/rules.ts`: association rules.
+    - `src/api.ts` (`read`), `src/write.ts` (`run`, `confirm`), `src/format.ts` (money, dates), `src/table.ts` (QTable columns).
+    - `public/aide.md`: in-app help.
 
 ## Commands
 
 ```sh
-cargo run -p aslic                                       # run the app
+cd app/ui && npm install                                 # once
+cd app && cargo tauri dev                                # run the app (UI hot reload)
 cargo test --workspace                                   # tests
-cargo clippy --workspace --all-targets -- -D warnings    # must be clean (CI)
-for f in app/ui/*.js; do node --check "$f"; done         # UI syntax (CI)
+cargo clippy --workspace --all-targets -- -D warnings    # must be clean (CI); needs app/ui/dist/spa (npm run build)
+cd app/ui && npm run check && npm run build              # UI type check and build (CI)
 make patch|minor|major                                   # bump version, commit, tag
 ```
 
@@ -54,14 +55,15 @@ The code does not follow `rustfmt` defaults (long lines on purpose). Do not refo
 ### Commands that change files
 
 - Wrap them with `act(dir, "<French label>", |f| …)` in `main.rs`, so that « Annuler » can undo them.
-- Read-only commands must be listed in `READS` at the top of `app/ui/main.js`.
+- In the UI, call them through `useAccounts().write()` (or `run()` in `src/write.ts`), which refreshes the summary and the undo button. Read-only commands use `read()` from `src/api.ts`.
 
 ### UI
 
 - **French** text and **dd/mm/yyyy** dates everywhere.
-- The CSP (`default-src 'self'`) blocks inline handlers and inline scripts. Use delegated listeners (`addEventListener` on `$("main")` or `document`).
-- Keep the plain-JS approach: no libraries, no bundler.
-- When a feature changes what users see, update `app/ui/aide.md`.
+- Use Quasar components (QTable, QDialog, Notify…) rather than hand-made widgets. Editing forms open in dialogs (`src/components/*Dialog.vue`).
+- The CSP in `app/tauri.conf.json` blocks inline scripts and remote resources: everything (fonts, icons) is bundled.
+- Do not add libraries for what a few lines do (charts and the help's Markdown reader are hand-written).
+- When a feature changes what users see, update `app/ui/public/aide.md`.
 
 ### PDFs
 

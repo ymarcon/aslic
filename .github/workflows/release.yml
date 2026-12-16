@@ -41,6 +41,10 @@ jobs:
         with:
           node-version: lts/*
 
+      - name: Interface dependencies
+        working-directory: app/ui
+        run: npm ci
+
       - name: Version from the tag
         shell: bash
         run: |
@@ -50,7 +54,9 @@ jobs:
 
       - name: Tests
         if: runner.os == 'Linux'
-        run: cargo test --workspace
+        run: |
+          npm --prefix app/ui run build
+          cargo test --workspace
 
       - uses: tauri-apps/tauri-action@v0
         env:
