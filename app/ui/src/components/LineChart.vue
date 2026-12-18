@@ -1,4 +1,4 @@
-<!-- Lines: one point per year, one line per series. `domain`: shared [lo, hi] (small multiples).
+<!-- Lines: one point per year, one line per series.
      Hovering a year shows a guide and every value of that year. `temp`: a dashed line in °C, right axis. -->
 <template>
   <div>
@@ -40,17 +40,16 @@ import { money } from 'src/format';
 export interface Series { name: string; color: string; values: number[] }
 const p = withDefaults(defineProps<{
   years: { year: number; closed: boolean }[]; series: Series[]; width?: number; height?: number;
-  domain?: [number, number] | null; current?: number | null;
+  current?: number | null;
   temp?: { name: string; color: string; values: (number | null)[] } | null;
-}>(), { width: 640, height: 240, domain: null, current: null, temp: null });
+}>(), { width: 640, height: 240, current: null, temp: null });
 
 const L = 52, T = 12, B = 24;
 const R = computed(() => (p.temp ? 46 : 16));
 const W = computed(() => p.width), H = computed(() => p.height);
 const tk = computed(() => {
   const all = p.series.flatMap((s) => s.values);
-  const [lo, hi] = p.domain ?? [Math.min(0, ...all), Math.max(0, ...all)];
-  return ticks(lo, hi);
+  return ticks(Math.min(0, ...all), Math.max(100, ...all)); // at least 0–100 €: a rubrique with nothing spent still gets a scale
 });
 const y = (v: number) => T + (H.value - T - B) * (1 - (v - tk.value[0]!) / (tk.value.at(-1)! - tk.value[0]!));
 const gw = computed(() => (W.value - L - R.value) / p.years.length);

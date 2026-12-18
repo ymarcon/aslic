@@ -19,7 +19,7 @@
       <div class="multiples">
         <div v-for="g in groups" :key="g.name">
           <h3 class="section">{{ g.name }}</h3>
-          <LineChart :years="ys" :series="[g]" :width="small" :height="160" :domain="domain" :current="a.year" :temp="temp(g.name)" />
+          <LineChart :years="ys" :series="[g]" :width="small" :height="160" :current="a.year" :temp="temp(g.name)" />
         </div>
       </div>
       <FiguresTable :years="ys" :rows="groups" />
@@ -70,10 +70,6 @@ function temp(group: string) {
   const values = ys.value!.map((y) => (y.winter?.group === group ? y.winter.temperature : null));
   return values.some((v) => v !== null) ? { name: 'Température moyenne de l\'hiver', color: SERIES[1]!, values } : null;
 }
-const domain = computed<[number, number]>(() => {
-  const flat = groups.value.flatMap((g) => g.values);
-  return [Math.min(0, ...flat), Math.max(0, ...flat)];
-});
 // small multiples drawn at their real size, so that the text keeps its size
 const small = computed(() => {
   const cols = Math.max(1, Math.floor((width.value + 12) / (300 + 12)));
