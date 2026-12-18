@@ -18,7 +18,7 @@ patch minor major:
 	@sed -i.bak 's/"version": "$(CURRENT)"/"version": "$(NEXT)"/' app/tauri.conf.json
 	@sed -i.bak 's/^version = "$(CURRENT)"/version = "$(NEXT)"/' app/Cargo.toml core/Cargo.toml
 	@rm -f app/tauri.conf.json.bak app/Cargo.toml.bak core/Cargo.toml.bak
-	@cargo update -q --offline -p aslic -p aslic-core
+	@cargo update -q --offline -p compta-asl -p compta-asl-core
 	@git commit -q -am "Version $(NEXT)"
 	@git tag v$(NEXT)
 	@echo "$(CURRENT) → $(NEXT), tag v$(NEXT) créé. Pour lancer la construction des installateurs :"

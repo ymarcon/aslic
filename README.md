@@ -71,7 +71,7 @@ L'interface est écrite en Vue 3 et [Quasar](https://quasar.dev) (TypeScript), d
 
 | Dossier | Contenu |
 |---|---|
-| `core/` | bibliothèque `aslic-core` : modèle, règles de calcul (`compta.rs`), import CSV, suggestions, PDF (Typst), export XLSX, annulation |
+| `core/` | bibliothèque `compta-asl-core` : modèle, règles de calcul (`compta.rs`), import CSV, suggestions, PDF (Typst), export XLSX, annulation |
 | `core/templates/` | mise en page des PDF (Typst) |
 | `core/fonts/` | police Carlito, embarquée dans les PDF (licence OFL) |
 | `app/` | application Tauri : commandes (`src/main.rs`) |

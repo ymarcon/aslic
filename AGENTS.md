@@ -8,7 +8,7 @@ A Tauri 2 desktop app that keeps the accounts of a French neighbourhood associat
 
 ## Layout
 
-- `core/`: the `aslic-core` library. It holds everything that computes or writes:
+- `core/`: the `compta-asl-core` library. It holds everything that computes or writes:
   - `model.rs`: data types, and `association.toml` / `exercice.json` I/O.
   - `compta.rs`: **all accounting rules**. Every number the app shows comes from here.
   - `folder.rs`: the association folder (one sub-folder per year), year cycle (close, reopen, next).

@@ -1,5 +1,5 @@
 [package]
-name = "aslic"
+name = "compta-asl"
 version = "1.0.0"
 edition = "2024"
 license = "MIT"
@@ -8,7 +8,7 @@ license = "MIT"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-aslic-core = { path = "../core" }
+compta-asl-core = { path = "../core" }
 anyhow = "1"
 rust_decimal = "1"
 serde = "1"

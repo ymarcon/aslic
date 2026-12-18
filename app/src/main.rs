@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! Thin layer: each command loads the files, calls aslic-core, returns JSON. No state kept.
+//! Thin layer: each command loads the files, calls compta-asl-core, returns JSON. No state kept.
 
-use aslic_core::{compta, folder::Folder, import, letters};
+use compta_asl_core::{compta, folder::Folder, import, letters};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -169,7 +169,7 @@ fn summary(dir: String, year: i32) -> R {
             };
             json!({ "idx": i, "raw": e, "date": e.date.format("%d/%m/%Y").to_string(), "label": e.label,
                     "amount": e.amount, "what": what, "todo": e.is_unassigned(), "note": e.note,
-                    "suggest": if y.closed { None } else { aslic_core::suggest::suggest(a, &y, &history, e) } })
+                    "suggest": if y.closed { None } else { compta_asl_core::suggest::suggest(a, &y, &history, e) } })
         })
         .collect();
     let payables: Vec<Value> = c
@@ -222,8 +222,8 @@ fn summary(dir: String, year: i32) -> R {
         "transfers": transfers,
         "todo": y.entries.iter().filter(|e| e.is_unassigned()).count(),
         // supporting documents, with the bank line each is linked to (idx, or null)
-        "statements": f.documents(year, aslic_core::folder::RELEVES),
-        "documents": f.documents(year, aslic_core::folder::JUSTIFICATIFS).into_iter().map(|d| {
+        "statements": f.documents(year, compta_asl_core::folder::RELEVES),
+        "documents": f.documents(year, compta_asl_core::folder::JUSTIFICATIFS).into_iter().map(|d| {
             let entry = y.entries.iter().position(|e| e.documents.contains(&d));
             json!({ "name": d, "entry": entry })
         }).collect::<Vec<_>>(),
@@ -380,7 +380,7 @@ fn export_xlsx(dir: String, year: i32) -> R {
     let f = folder(&dir)?;
     let y = f.year(year).map_err(err)?;
     let file = f.year_dir(year).join(format!("compta-{year}.xlsx"));
-    aslic_core::export::write_xlsx(&f.assoc(year).map_err(err)?, &y, f.provisional(year).map_err(err)?, &file)
+    compta_asl_core::export::write_xlsx(&f.assoc(year).map_err(err)?, &y, f.provisional(year).map_err(err)?, &file)
         .map_err(|e| format!("{e:#} (si le fichier est ouvert dans un tableur, le fermer puis réessayer)"))?;
     let _ = tauri_plugin_opener::open_path(&file, None::<&str>);
     Ok(json!({ "file": file }))
@@ -420,7 +420,7 @@ fn get_assoc(dir: String, year: i32) -> R {
     used.extend(y.entries.iter().filter_map(|e| e.member.as_deref()));
     used.extend(y.transfers.iter().flat_map(|t| [t.from.as_str(), t.to.as_str()]));
     Ok(json!({ "assoc": a, "year": year, "closed": y.closed, "variants": variants, "used": used,
-        "placeholders": aslic_core::model::PLACEHOLDERS }))
+        "placeholders": compta_asl_core::model::PLACEHOLDERS }))
 }
 
 #[tauri::command]
@@ -432,7 +432,7 @@ fn save_assoc(dir: String, year: i32, assoc: Value) -> R {
 /// Millièmes of a share table being edited (nothing saved).
 #[tauri::command]
 fn preview_shares(table: Value) -> R {
-    let t: aslic_core::model::ShareTable = serde_json::from_value(table).map_err(|e| format!("données invalides : {e}"))?;
+    let t: compta_asl_core::model::ShareTable = serde_json::from_value(table).map_err(|e| format!("données invalides : {e}"))?;
     let s = compta::table_shares(&t).map_err(err)?;
     Ok(json!(s.iter().map(|(m, v)| (m.clone(), v.round_dp(3))).collect::<BTreeMap<_, _>>()))
 }
@@ -480,7 +480,7 @@ mod tests {
         }
         // the copy is edited: open it, whatever the state of the real year
         let p = std::path::PathBuf::from(format!("{dir}/2025/exercice.json"));
-        let mut y = aslic_core::model::Year::load(&p).unwrap();
+        let mut y = compta_asl_core::model::Year::load(&p).unwrap();
         y.closed = false;
         y.save(&p).unwrap();
         let before = super::summary(dir.into(), 2025).unwrap();
@@ -518,7 +518,7 @@ mod tests {
         }
         // the copy is edited: open it, whatever the state of the real year
         let p = std::path::PathBuf::from(format!("{dir}/2025/exercice.json"));
-        let mut y = aslic_core::model::Year::load(&p).unwrap();
+        let mut y = compta_asl_core::model::Year::load(&p).unwrap();
         y.closed = false;
         y.save(&p).unwrap();
         let s = super::summary(dir.into(), 2025).unwrap();
