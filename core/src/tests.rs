@@ -742,7 +742,7 @@ fn undo_takes_back_actions_in_turn() {
 
 #[test]
 fn documents_belong_to_one_line_at_most() {
-    use crate::folder::Folder;
+    use crate::folder::{Folder, JUSTIFICATIFS as J, RELEVES};
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/test-documents");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("in")).unwrap();
@@ -762,11 +762,11 @@ fn documents_belong_to_one_line_at_most() {
     let before = gap();
 
     // upload: PDFs and images only; a taken name gets a number
-    assert!(f.add_documents(2025, &[dir.join("in/notes.txt")]).is_err());
-    assert_eq!(f.add_documents(2025, &[dir.join("in/facture.pdf"), dir.join("in/ticket.JPG")]).unwrap(), ["facture.pdf", "ticket.JPG"]);
-    assert_eq!(f.add_documents(2025, &[dir.join("in/facture.pdf")]).unwrap(), ["facture (2).pdf"]);
-    assert_eq!(f.documents(2025), ["facture (2).pdf", "facture.pdf", "ticket.JPG"]);
-    assert!(f.document(2025, "../exercice.json").is_err());
+    assert!(f.add_documents(2025, J, &[dir.join("in/notes.txt")]).is_err());
+    assert_eq!(f.add_documents(2025, J, &[dir.join("in/facture.pdf"), dir.join("in/ticket.JPG")]).unwrap(), ["facture.pdf", "ticket.JPG"]);
+    assert_eq!(f.add_documents(2025, J, &[dir.join("in/facture.pdf")]).unwrap(), ["facture (2).pdf"]);
+    assert_eq!(f.documents(2025, J), ["facture (2).pdf", "facture.pdf", "ticket.JPG"]);
+    assert!(f.document(2025, J, "../exercice.json").is_err());
 
     // two documents on line 0; moving one to line 1 takes it off line 0
     let y = f.year(2025).unwrap();
@@ -783,10 +783,19 @@ fn documents_belong_to_one_line_at_most() {
     assert_eq!(gap(), before, "documents do not move figures");
 
     // a linked document is not deleted; once unlinked it is
-    assert!(f.delete_document(2025, "ticket.JPG").is_err());
+    assert!(f.delete_document(2025, J, "ticket.JPG").is_err());
     f.link_document(2025, "ticket.JPG", None).unwrap();
-    f.delete_document(2025, "ticket.JPG").unwrap();
-    assert_eq!(f.documents(2025), ["facture (2).pdf", "facture.pdf"]);
+    f.delete_document(2025, J, "ticket.JPG").unwrap();
+    assert_eq!(f.documents(2025, J), ["facture (2).pdf", "facture.pdf"]);
+
+    // bank statements: their own folder, never linked, deleted freely; unknown kinds refused
+    assert_eq!(f.add_documents(2025, RELEVES, &[dir.join("in/facture.pdf")]).unwrap(), ["facture.pdf"]);
+    assert_eq!(f.documents(2025, RELEVES), ["facture.pdf"]);
+    assert!(f.add_documents(2025, "..", &[dir.join("in/facture.pdf")]).is_err());
+    assert!(f.document(2025, "..", "2025/exercice.json").is_err());
+    f.delete_document(2025, RELEVES, "facture.pdf").unwrap();
+    assert!(f.documents(2025, RELEVES).is_empty());
+    assert_eq!(f.documents(2025, J), ["facture (2).pdf", "facture.pdf"]);
 }
 
 fn compta_gap(f: &crate::folder::Folder) -> Decimal {

@@ -1,6 +1,6 @@
 //! An association folder: one folder per fiscal year, each self-contained:
 //! `<year>/association.toml` (members, share table, budget lines, texts: the rules of that year),
-//! `<year>/exercice.json` (the accounts), its supporting documents (`justificatifs/`, linked to bank
+//! `<year>/exercice.json` (the accounts), its bank statements (`releves/`), its supporting documents (`justificatifs/`, linked to bank
 //! lines), and the year's letters (`appels/`, `arretes/`) and exports.
 //!
 //! Invariants kept here:
@@ -368,20 +368,25 @@ impl Folder {
         });
         if let Some(e) = &new {
             for d in &e.documents {
-                self.document(year, d)?;
+                self.document(year, JUSTIFICATIFS, d)?;
             }
         }
         self.update(year, |y| put(&mut y.entries, at, new))
     }
 
-    /// Folder of the year's supporting documents (invoices, receipts).
-    pub fn documents_dir(&self, year: i32) -> PathBuf {
-        self.year_dir(year).join("justificatifs")
+    /// Folder of the year's files of one kind: `JUSTIFICATIFS` (invoices, receipts) or `RELEVES`
+    /// (bank statements); any other name is refused.
+    pub fn documents_dir(&self, year: i32, kind: &str) -> Result<PathBuf> {
+        if ![JUSTIFICATIFS, RELEVES].contains(&kind) {
+            bail!("dossier de documents inconnu : « {kind} »");
+        }
+        Ok(self.year_dir(year).join(kind))
     }
 
-    /// File names of the year's supporting documents, sorted.
-    pub fn documents(&self, year: i32) -> Vec<String> {
-        let mut v: Vec<String> = std::fs::read_dir(self.documents_dir(year))
+    /// File names of the year's documents of one kind, sorted.
+    pub fn documents(&self, year: i32, kind: &str) -> Vec<String> {
+        let Ok(dir) = self.documents_dir(year, kind) else { return vec![] };
+        let mut v: Vec<String> = std::fs::read_dir(dir)
             .into_iter()
             .flatten()
             .flatten()
@@ -394,19 +399,21 @@ impl Folder {
     }
 
     /// Path of one document; refused for a name that is not a plain file name of the folder.
-    pub fn document(&self, year: i32, name: &str) -> Result<PathBuf> {
-        let p = self.documents_dir(year).join(name);
+    pub fn document(&self, year: i32, kind: &str, name: &str) -> Result<PathBuf> {
+        let dir = self.documents_dir(year, kind)?;
+        let p = dir.join(name);
         if name.starts_with('.') || Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name) || !p.is_file() {
-            bail!("justificatif « {name} » introuvable dans {}", self.documents_dir(year).display());
+            bail!("fichier « {name} » introuvable dans {}", dir.display());
         }
         Ok(p)
     }
 
     /// Copies PDFs or images into the year's documents; returns their names there (renamed
     /// « facture (2).pdf » when the name is taken). Not undoable: files are not in `.historique/`.
-    pub fn add_documents(&self, year: i32, files: &[PathBuf]) -> Result<Vec<String>> {
+    pub fn add_documents(&self, year: i32, kind: &str, files: &[PathBuf]) -> Result<Vec<String>> {
+        let dir = self.documents_dir(year, kind)?;
         if self.year(year)?.closed {
-            bail!("l'exercice {year} est clôturé : le rouvrir pour ajouter des justificatifs");
+            bail!("l'exercice {year} est clôturé : le rouvrir pour ajouter des documents");
         }
         for f in files {
             let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
@@ -414,7 +421,6 @@ impl Folder {
                 bail!("{} : type de fichier non accepté (possibles : {})", f.display(), DOCUMENT_TYPES.join(", "));
             }
         }
-        let dir = self.documents_dir(year);
         std::fs::create_dir_all(&dir)?;
         let mut out = vec![];
         for f in files {
@@ -432,13 +438,13 @@ impl Folder {
     }
 
     /// Deletes a document that no line refers to (unlink it first).
-    pub fn delete_document(&self, year: i32, name: &str) -> Result<()> {
+    pub fn delete_document(&self, year: i32, kind: &str, name: &str) -> Result<()> {
         let y = self.year(year)?;
         if y.closed {
-            bail!("l'exercice {year} est clôturé : le rouvrir pour supprimer un justificatif");
+            bail!("l'exercice {year} est clôturé : le rouvrir pour supprimer un document");
         }
-        let p = self.document(year, name)?;
-        if let Some(e) = y.entries.iter().find(|e| e.documents.iter().any(|d| d == name)) {
+        let p = self.document(year, kind, name)?;
+        if let Some(e) = y.entries.iter().find(|e| kind == JUSTIFICATIFS && e.documents.iter().any(|d| d == name)) {
             bail!("« {name} » est rattaché à l'opération « {} » du {} : le détacher d'abord", e.label, e.date.format("%d/%m/%Y"));
         }
         Ok(std::fs::remove_file(p)?)
@@ -447,7 +453,7 @@ impl Folder {
     /// Links a document to a bank line (`to` = index, line as last read), or to none; it leaves the
     /// line it was on.
     pub fn link_document(&self, year: i32, name: &str, to: Option<(usize, Entry)>) -> Result<()> {
-        self.document(year, name)?;
+        self.document(year, JUSTIFICATIFS, name)?;
         self.update(year, |y| {
             if let Some((i, old)) = &to
                 && y.entries.get(*i) != Some(old)
@@ -504,7 +510,11 @@ impl Folder {
     }
 }
 
-/// Extensions accepted as supporting documents.
+/// Sub-folders of a year holding documents: supporting documents (linked to bank lines) and bank statements.
+pub const JUSTIFICATIFS: &str = "justificatifs";
+pub const RELEVES: &str = "releves";
+
+/// Extensions accepted as documents.
 pub const DOCUMENT_TYPES: [&str; 6] = ["pdf", "png", "jpg", "jpeg", "webp", "gif"];
 
 /// Add / replace / delete in a list, checking the element is still the one the user saw.

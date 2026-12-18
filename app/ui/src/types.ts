@@ -32,6 +32,8 @@ export interface Summary {
   categories: Category[]; payables: Payable[]; entries: Entry[]; transfers: Transfer[]; todo: number;
   carry: string[]; options: Options;
   documents: Doc[];
+  /** file names of the bank statements of the year */
+  statements: string[];
 }
 /** A supporting document of the year and the bank line (idx) it is linked to. */
 export interface Doc { name: string; entry: number | null }

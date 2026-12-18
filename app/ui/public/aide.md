@@ -12,6 +12,7 @@ Les comptes sont de simples fichiers dans un dossier : pas de serveur, pas de co
 - [Dépenses et budget](#depenses-et-budget)
 - [Dettes](#dettes)
 - [Opérations bancaires](#operations-bancaires)
+- [Relevés bancaires](#releves-bancaires)
 - [Justificatifs](#justificatifs)
 - [Évolution](#evolution)
 - [Documents](#documents)
@@ -32,6 +33,7 @@ ASL/
 │   ├── exercice.json
 │   ├── appels/      appels de charges (PDF)
 │   ├── arretes/     arrêtés des comptes (PDF)
+│   ├── releves/        relevés bancaires (PDF)
 │   └── justificatifs/  factures et reçus (PDF, images)
 └── 2026/
     ├── association.toml
@@ -57,7 +59,7 @@ En haut, la barre d'outils :
 À gauche, le panneau de navigation (☰ le replie ou le déplie) :
 
 - le **sélecteur d'exercice** (2025, 2026…) et son état (en cours ou clôturé) ;
-- les pages de l'exercice : **Synthèse**, **Propriétaires**, **Budget**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter »), **Justificatifs** ;
+- les pages de l'exercice : **Synthèse**, **Propriétaires**, **Budget**, **Dettes**, **Opérations bancaires** (avec le nombre d'opérations « à affecter »), **Relevés bancaires**, **Justificatifs** ;
 - **Association** : les règles de l'exercice (propriétaires et adresses, répartition, courriers) ;
 - **Évolution** : les graphiques sur tous les exercices.
 
@@ -140,6 +142,16 @@ Le montant payé peut différer de l'estimation. La différence (*payé − esti
 - **Rechercher** : libellé, date, montant…
 - **Affectation ▾** : une ou plusieurs affectations, ou des groupes entiers (tous les propriétaires, toutes les dépenses…). Cocher un groupe coche toutes ses affectations ; ▸ le déplie pour choisir parmi elles.
 - Les cartes au-dessus de la liste donnent le nombre d'opérations affichées, le total des crédits, des débits et le solde.
+
+## Relevés bancaires
+
+Les relevés de compte de l'exercice (PDF), copiés dans le dossier `releves` de l'exercice.
+
+- **Ajouter des relevés…** : choisir un ou plusieurs fichiers ; ils sont copiés (l'original reste où il est). Un nom déjà pris reçoit un numéro : « releve (2).pdf ».
+- Cliquer sur un nom ouvre le fichier.
+- 🗑 supprime le fichier. **↶ Annuler** ne rétablit ni un fichier ajouté ni un fichier supprimé.
+
+Les relevés sont archivés tels quels : ils ne se rattachent pas aux opérations (pour importer les opérations, voir [Opérations bancaires](#operations-bancaires)).
 
 ## Justificatifs
 

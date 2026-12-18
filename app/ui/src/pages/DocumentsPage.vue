@@ -5,7 +5,7 @@
     <q-card v-if="edit" flat bordered class="q-mb-md"><q-card-section class="row items-center q-gutter-sm">
       <span v-if="free" class="col text-orange-10 text-weight-medium">{{ free }} justificatif(s) non rattaché(s) à une opération.</span>
       <span v-else class="col hint">Factures et reçus (PDF ou images) de l'exercice, rattachés aux opérations bancaires.</span>
-      <q-btn unelevated no-caps color="primary" icon="upload_file" label="Ajouter des justificatifs…" @click="addDocuments" />
+      <q-btn unelevated no-caps color="primary" icon="upload_file" label="Ajouter des justificatifs…" @click="addDocuments()" />
     </q-card-section></q-card>
 
     <q-table :rows="s.documents" :columns="columns" row-key="name" flat bordered dense :pagination="{ rowsPerPage: 0 }" hide-bottom
@@ -68,7 +68,7 @@ async function link(d: Doc, idx: number | null) {
 async function del(d: Doc) {
   if (!(await confirm('Suppression', `Supprimer le justificatif « ${d.name} » ?\nLe fichier est effacé du dossier (« Annuler » ne le rétablit pas).`, 'Supprimer'))) return;
   try {
-    await a.write('delete_document', { name: d.name });
+    await a.write('delete_document', { kind: 'justificatifs', name: d.name });
     Notify.create({ type: 'positive', message: 'Justificatif supprimé.' });
   } catch (e) {
     Notify.create({ type: 'negative', message: message(e), timeout: 0, closeBtn: 'Fermer' });

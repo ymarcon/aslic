@@ -222,7 +222,8 @@ fn summary(dir: String, year: i32) -> R {
         "transfers": transfers,
         "todo": y.entries.iter().filter(|e| e.is_unassigned()).count(),
         // supporting documents, with the bank line each is linked to (idx, or null)
-        "documents": f.documents(year).into_iter().map(|d| {
+        "statements": f.documents(year, aslic_core::folder::RELEVES),
+        "documents": f.documents(year, aslic_core::folder::JUSTIFICATIFS).into_iter().map(|d| {
             let entry = y.entries.iter().position(|e| e.documents.contains(&d));
             json!({ "name": d, "entry": entry })
         }).collect::<Vec<_>>(),
@@ -315,18 +316,18 @@ fn put_entry(dir: String, year: i32, index: Option<usize>, original: Option<Valu
     act(&dir, what, |f| f.put_entry(year, at, new))
 }
 
-/// Copies PDFs or images into <dir>/<year>/justificatifs/; returns their names there.
+/// Copies PDFs or images into <dir>/<year>/<kind>/ (justificatifs or releves); returns their names there.
 /// Not undoable (« Annuler » covers the accounts, not files): a document is deleted instead.
 #[tauri::command]
-fn add_documents(dir: String, year: i32, files: Vec<String>) -> R {
+fn add_documents(dir: String, year: i32, kind: String, files: Vec<String>) -> R {
     let files: Vec<std::path::PathBuf> = files.into_iter().map(Into::into).collect();
-    Ok(json!(folder(&dir)?.add_documents(year, &files).map_err(err)?))
+    Ok(json!(folder(&dir)?.add_documents(year, &kind, &files).map_err(err)?))
 }
 
 /// Deletes a document no bank line refers to.
 #[tauri::command]
-fn delete_document(dir: String, year: i32, name: String) -> R {
-    folder(&dir)?.delete_document(year, &name).map_err(err)?;
+fn delete_document(dir: String, year: i32, kind: String, name: String) -> R {
+    folder(&dir)?.delete_document(year, &kind, &name).map_err(err)?;
     Ok(json!(null))
 }
 
@@ -346,8 +347,8 @@ fn link_document(dir: String, year: i32, name: String, index: Option<usize>, ori
 
 /// Opens a document in the system viewer.
 #[tauri::command]
-fn open_document(dir: String, year: i32, name: String) -> R {
-    let p = folder(&dir)?.document(year, &name).map_err(err)?;
+fn open_document(dir: String, year: i32, kind: String, name: String) -> R {
+    let p = folder(&dir)?.document(year, &kind, &name).map_err(err)?;
     tauri_plugin_opener::open_path(&p, None::<&str>).map_err(|e| e.to_string())?;
     Ok(json!(null))
 }
