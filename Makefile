@@ -23,3 +23,6 @@ patch minor major:
 	@git tag v$(NEXT)
 	@echo "$(CURRENT) → $(NEXT), tag v$(NEXT) créé. Pour lancer la construction des installateurs :"
 	@echo "  git push origin main v$(NEXT)"
+
+run:
+	cd app && cargo tauri dev
